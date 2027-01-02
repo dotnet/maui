@@ -255,9 +255,13 @@ namespace Microsoft.Maui.Controls.Platform
 			if (controller?.ParentViewController is ModalWrapper modalWrapper &&
 				modalWrapper.PresentingViewController is not null)
 			{
-				var dismissalFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-				_modalDismissals.Add(modal, dismissalFinished.Task);
-				try
+				var presenter = _platformModalPages.Count > 0 ? _platformModalPages[_platformModalPages.Count - 1] : _window.Page;
+				animated = Animations.ModalPageTransitions.PrepareDismiss(modalWrapper, modal, presenter, animated);
+
+				if (isFinalModal &&
+					_window.Page is Shell shell &&
+					shell.Navigation.ModalStack.Count == 0 &&
+					shell.GetCurrentShellPage() is Page shellPage)
 				{
 					if (isFinalModal &&
 						_window.Page is Shell shell &&
@@ -318,6 +322,9 @@ namespace Microsoft.Maui.Controls.Platform
 					return;
 
 				var wrapper = new ControlsModalWrapper(modalHandler);
+
+				var presenter = _platformModalPages.Count > 1 ? _platformModalPages[_platformModalPages.Count - 2] : _window.Page;
+				animated = Animations.ModalPageTransitions.PreparePresent(wrapper, presenter, modal, animated);
 
 				if (_platformModalPages.Count > 1)
 				{

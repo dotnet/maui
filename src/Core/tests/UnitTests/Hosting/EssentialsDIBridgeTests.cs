@@ -500,6 +500,18 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		}
 
 		[Fact]
+		public void BuildWithoutVersionTrackingOrAppActionsDoesNotCreateTheirFacades()
+		{
+			var builder = MauiApp.CreateBuilder();
+			builder.ConfigureEssentials(_ => { });
+
+			using var app = builder.Build();
+
+			Assert.Null(GetStaticField(typeof(VersionTracking), "defaultImplementation"));
+			Assert.Null(GetStaticField(typeof(AppActions), "currentImplementation"));
+		}
+
+		[Fact]
 		public void ConfiguredAppActionHandlerUnsubscribesWhenMauiAppIsDisposed()
 		{
 			var appActions = new StubAppActions();
@@ -1929,7 +1941,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 			// code. The ConfigureEssentials delegates are forced (via a Barrier) to run at the same
 			// time; if initialization serialized them under a global lock, the second build could
 			// never enter its delegate and this would deadlock. Facade ownership is still serialized
-			// per type by FacadeBridgeState<T>.SyncRoot, which the ownership tests cover.
+			// per type by FacadeBridgeState.Of(type).SyncRoot, which the ownership tests cover.
 			var timeout = TimeSpan.FromSeconds(30);
 			var probe = new InitializationConcurrencyProbe(timeout);
 			var firstBuilder = MauiApp.CreateBuilder();

@@ -7,7 +7,8 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Represents a MenuFlyoutItem.
 	/// </summary>
-	public partial class MenuFlyoutItem : MenuItem, IMenuFlyoutItem
+	[ElementHandler<MenuFlyoutItemHandler>]
+	public partial class MenuFlyoutItem : MenuItem, IMenuFlyoutItem, IDestructiveMenuElement
 	{
 		/// <summary>
 		/// Initializes a new MenuFlyoutItem instance.

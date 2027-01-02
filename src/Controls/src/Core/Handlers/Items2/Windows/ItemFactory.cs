@@ -1,12 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WAccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
+using WAutomationHeadingLevel = Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
@@ -32,9 +34,15 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	static Microsoft.UI.Xaml.Controls.ControlTemplate NonSelectableItemContainerTemplate =>
 		(Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Application.Current.Resources["NonSelectableItemContainerTemplate"];
 
+	/// <summary>
+	/// Caches the default ItemContainer template so it can be restored
+	/// when a header/footer container is recycled for a regular item.
+	/// </summary>
+	Microsoft.UI.Xaml.Controls.ControlTemplate? _defaultItemContainerTemplate;
+	[BindableProperty<DataTemplate>]
 	internal static readonly BindableProperty OriginTemplateProperty =
-		BindableProperty.CreateAttached(
-			"OriginTemplate", typeof(DataTemplate), typeof(ItemFactory), null);
+		BindableProperty<DataTemplate?>.CreateCompatible(
+			"OriginTemplate", typeof(ItemFactory), null);
 
 	/// <summary>
 	/// Creates or retrieves a recycled <see cref="ItemContainer"/> for the given data context.
@@ -106,7 +114,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 					if (wrapper.VirtualView is View virtualView)
 					{
-						virtualView.SetValue(OriginTemplateProperty, template);
+						virtualView.SetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty, template);
 					}
 				}
 			}
@@ -172,7 +180,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 				if (wrapper.VirtualView is View semanticView)
 				{
-					RefreshContainerAutomationProperties(container, semanticView);
+					RefreshContainerAutomationProperties(container, wrapper, semanticView);
 
 					// Live-refresh automation metadata (and the wrapper's AccessibilityView) when
 					// the item's semantics change after binding — e.g. a bound
@@ -188,13 +196,20 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 								e.Is(SemanticProperties.HintProperty) ||
 								e.Is(SemanticProperties.HeadingLevelProperty))
 							{
-								RefreshContainerAutomationProperties(container, semanticView);
+								RefreshContainerAutomationProperties(container, wrapper, semanticView);
 								wrapper.UpdateAccessibilityView();
 							}
 						};
 					}
 				}
 
+				// Refresh the flag from the current context for both new and recycled wrappers.
+				// The pool is keyed by DataTemplate, so a recycled container can be reused for
+				// different purposes (header vs. item) if they share the same template. Without
+				// refreshing, the wrapper keeps its original role, causing incorrect template or
+				// selectability behavior.
+				wrapper.IsHeaderOrFooter = isHeaderOrFooter;
+				wrapper.UpdateSupplementaryAccessibility(container, itemsView is SelectableItemsView { IsItemTapEnabled: true });
 				if (isHeaderOrFooter)
 				{
 					container.Template = NonSelectableItemContainerTemplate;
@@ -255,7 +270,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 			wrapper.UnwireContentSizeObserver();
 		}
 
-		DataTemplate? template = wrapperView?.GetValue(OriginTemplateProperty) as DataTemplate;
+		DataTemplate? template = wrapperView?.GetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty);
 		if (!_view.TryGetTarget(out var itemsView))
 		{
 			return;
@@ -316,15 +331,39 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	/// from <paramref name="semanticView"/>'s current <see cref="SemanticProperties"/> values.
 	/// Called both when a container is bound/recycled and whenever those semantics change later.
 	/// </summary>
-	static void RefreshContainerAutomationProperties(ItemContainer container, View semanticView)
+	/// <remarks>
+	/// Only the properties whose values differ from the ones last written to this container are
+	/// written. The container and its wrapper are created and recycled together, and nothing else
+	/// writes these three properties on the container, so the wrapper's tracked state matches the
+	/// container's local values. The name is recomputed on every call, so a recycled container
+	/// never keeps the previous item's name and a changed <c>BindingContext.ToString()</c> is
+	/// picked up.
+	/// </remarks>
+	static void RefreshContainerAutomationProperties(ItemContainer container, ElementWrapper wrapper, View semanticView)
 	{
-		container.ClearValue(WAutomationProperties.NameProperty);
-		container.ClearValue(WAutomationProperties.HelpTextProperty);
-		container.ClearValue(WAutomationProperties.HeadingLevelProperty);
-		container.UpdateSemantics(semanticView);
-		if (string.IsNullOrWhiteSpace(((IView)semanticView).Semantics?.Description))
+		var semantics = ((IView)semanticView).Semantics;
+		var name = ItemContainerAutomationState.GetName(semanticView, semantics);
+		var changes = wrapper.ContainerAutomationState.Update(name, semantics);
+
+		if ((changes & ItemContainerAutomationState.Changes.Name) != 0)
 		{
-			WAutomationProperties.SetName(container, semanticView.BindingContext?.ToString() ?? string.Empty);
+			WAutomationProperties.SetName(container, name);
+		}
+
+		if ((changes & ItemContainerAutomationState.Changes.HelpText) != 0)
+		{
+			if (semantics is null)
+				container.ClearValue(WAutomationProperties.HelpTextProperty);
+			else
+				WAutomationProperties.SetHelpText(container, semantics.Hint);
+		}
+
+		if ((changes & ItemContainerAutomationState.Changes.HeadingLevel) != 0)
+		{
+			if (semantics is null)
+				container.ClearValue(WAutomationProperties.HeadingLevelProperty);
+			else
+				WAutomationProperties.SetHeadingLevel(container, (WAutomationHeadingLevel)(int)semantics.HeadingLevel);
 		}
 	}
 
@@ -380,8 +419,17 @@ internal partial class ElementWrapper : ContentControl
 	SizeChangedEventHandler? _contentSizeChangedHandler;
 	RoutedEventHandler? _contentUnloadedHandler;
 	FrameworkElement? _observedContent;
-	WAccessibilityView? _defaultAccessibilityView;
+	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
+	ItemActivationOverride _supplementaryAccessibilityOverride;
+	ItemActivationOverride _contentAccessibilityOverride;
+	bool _isSupplementaryContentExposed;
 	bool _semanticsRefreshAttached;
+
+	/// <summary>
+	/// Automation values last written to the <see cref="ItemContainer"/> that hosts this wrapper.
+	/// A field so <see cref="ItemContainerAutomationState.Update"/> mutates it in place.
+	/// </summary>
+	internal ItemContainerAutomationState ContainerAutomationState;
 
 	/// <summary>
 	/// Returns true only the first time it's called for this wrapper instance, so callers can
@@ -481,8 +529,7 @@ internal partial class ElementWrapper : ContentControl
 			}
 
 			var platformView = VirtualView.ToPlatform(_context);
-			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
-			Content = CreateViewHost(VirtualView, platformView, isSupplementary: IsHeaderOrFooter);
+			Content = platformView;
 			UpdateAccessibilityView();
 		}
 	}
@@ -534,69 +581,43 @@ internal partial class ElementWrapper : ContentControl
 
 	internal void UpdateAccessibilityView()
 	{
-		var platformView = Content is ItemContentPanel contentPanel
-			? contentPanel.Child
-			: Content as FrameworkElement;
-		if (platformView is null || VirtualView is not Element element)
+		if (VirtualView is not Element element)
 		{
 			return;
 		}
 
 		var semantics = VirtualView.Semantics;
-		var accessibilityView = !string.IsNullOrWhiteSpace(semantics?.Description) ||
-			!string.IsNullOrWhiteSpace(semantics?.Hint)
-				? WAccessibilityView.Raw
-				: _defaultAccessibilityView;
+		// The element mapper owns explicit accessibility. Only override duplicate semantics.
+		var hideDuplicateSemantics = AutomationProperties.GetIsInAccessibleTree(element) is null &&
+			!_isSupplementaryContentExposed &&
+			(!string.IsNullOrWhiteSpace(semantics?.Description) ||
+			!string.IsNullOrWhiteSpace(semantics?.Hint));
 
-		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
-		if (Content is ItemContentPanel && platformView is WrapperView { Child: FrameworkElement child })
+		// The override does nothing when its state already matches, so skip the Content lookup
+		// (a WinRT call on every rebind).
+		if (_contentAccessibilityOverride.IsEnabled == hideDuplicateSemantics ||
+			Content is not FrameworkElement platformView)
 		{
-			child.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+			return;
 		}
+
+		_contentAccessibilityOverride.Update(platformView,
+			WAutomationProperties.AccessibilityViewProperty, hideDuplicateSemantics, WAccessibilityView.Raw);
 	}
 
-	// Use native layout so margins and alignment on the host are not applied again to its child.
-	sealed partial class ItemContentPanel : WGrid
+	internal void UpdateSupplementaryAccessibility(ItemContainer container, bool itemTapEnabled)
 	{
-		readonly UIElementCollection _children;
-		readonly IView? _arrangedView;
+		var exposeContent = IsHeaderOrFooter && itemTapEnabled;
+		if (_isSupplementaryContentExposed == exposeContent)
+			return;
 
-		internal ItemContentPanel(FrameworkElement platformView, IView? arrangedView = null)
-		{
-			_arrangedView = arrangedView;
-#pragma warning disable RS0030 // Cache the Children collection for this WinUI Grid.
-			_children = Children;
-#pragma warning restore RS0030 // Do not use banned APIs
-			_children.Add(platformView);
-		}
+		_isSupplementaryContentExposed = exposeContent;
+		// WinUI advertises Invoke on the native container. Expose the supplementary content
+		// instead of the container in the accessibility tree, leaving its children operable.
+		_supplementaryAccessibilityOverride.Update(container,
+			WAutomationProperties.AccessibilityViewProperty, exposeContent, WAccessibilityView.Raw);
 
-		protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size availableSize)
-		{
-			if (_arrangedView is not null)
-			{
-				return _arrangedView.Measure(availableSize.Width, availableSize.Height).ToPlatform();
-			}
-
-			return base.MeasureOverride(availableSize);
-		}
-
-		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
-		{
-			if (_arrangedView is not null)
-			{
-				return _arrangedView.Arrange(new Microsoft.Maui.Graphics.Rect(0, 0, finalSize.Width, finalSize.Height)).ToPlatform();
-			}
-
-			return base.ArrangeOverride(finalSize);
-		}
-
-		internal FrameworkElement? Child => _children.Count > 0 ? _children[0] as FrameworkElement : null;
-
-		internal void ReleaseChild()
-		{
-			_children.Clear();
-			ClearValue(VisibilityProperty);
-		}
+		UpdateAccessibilityView();
 	}
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)
@@ -714,10 +735,17 @@ internal partial class ElementWrapper : ContentControl
 				? new global::Windows.Foundation.Size(cachedSize.Width, finalSize.Height)
 				: new global::Windows.Foundation.Size(finalSize.Width, cachedSize.Height);
 			base.ArrangeOverride(arrangeSize);
-			Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry
+			// Arrange runs for every realized item; reuse the clip geometry instead of allocating one each time.
+			var clipRect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height);
+			_uniformSizeClip ??= new Microsoft.UI.Xaml.Media.RectangleGeometry();
+			if (_uniformSizeClip.Rect != clipRect)
 			{
-				Rect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height)
-			};
+				_uniformSizeClip.Rect = clipRect;
+			}
+			if (!ReferenceEquals(Clip, _uniformSizeClip))
+			{
+				Clip = _uniformSizeClip;
+			}
 			return arrangeSize;
 		}
 		// Clear any clip from a previously cached state (recycled container scenario)

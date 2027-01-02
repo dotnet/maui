@@ -33,6 +33,30 @@ public class ExternalStaticContentHotReloadTests
 		new Uri(FakeExternalWebViewManager.AppBaseUri, relativePath).AbsoluteUri;
 
 	[Fact]
+	public async Task DisabledMauiSwitchDoesNotAttachOrServeStaticContent()
+	{
+		const string feature = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
+		var previous = !AppContext.TryGetSwitch(feature, out var configured) || configured;
+		AppContext.SetSwitch(feature, false);
+		try
+		{
+			await using var manager = CreateManager();
+			Assert.Null(BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(manager));
+			Assert.Null(BlazorWebViewStaticContentHotReload.TryDetachFromWebViewManager(manager));
+			Assert.False(BlazorWebViewStaticContentHotReload.TryGetUpdatedStaticContent(
+				"wwwroot", RequestUri(HotReloadScriptPath), out var content, out var contentType));
+			Assert.Null(content);
+			Assert.Null(contentType);
+			await Assert.ThrowsAsync<InvalidOperationException>(
+				() => manager.RemoveRootComponentAsync("body::after"));
+		}
+		finally
+		{
+			AppContext.SetSwitch(feature, previous);
+		}
+	}
+
+	[Fact]
 	public async Task TryAttachToWebViewManager_ReportsWhetherItAttached()
 	{
 		await using var manager = CreateManager();

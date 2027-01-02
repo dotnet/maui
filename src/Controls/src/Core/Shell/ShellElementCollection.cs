@@ -89,7 +89,13 @@ namespace Microsoft.Maui.Controls
 			_pauseCollectionChanged = false;
 
 			// process the added items first and then remove
-			var pendingEvents = _notifyCollectionChangedEventArgs.OrderBy(x => x.NewItems != null ? 0 : 1).ToList();
+			var pendingEvents = new List<NotifyCollectionChangedEventArgs>(_notifyCollectionChangedEventArgs.Count);
+			foreach (var args in _notifyCollectionChangedEventArgs)
+				if (args.NewItems != null)
+					pendingEvents.Add(args);
+			foreach (var args in _notifyCollectionChangedEventArgs)
+				if (args.NewItems == null)
+					pendingEvents.Add(args);
 			_notifyCollectionChangedEventArgs.Clear();
 
 			foreach (var args in pendingEvents)
@@ -306,20 +312,14 @@ namespace Microsoft.Maui.Controls
 						var page = ((IShellContentController)shellContent).Page;
 						if (page is null || page != shell.GetCurrentShellPage())
 						{
-							// Record the change without creating or changing an inactive page.
-							shellContent.HasDeferredTabBarVisibility = shellContent.IsSet(Shell.TabBarIsVisibleProperty);
-						}
-						else
-						{
-							shellContent.HasDeferredTabBarVisibility = false;
-							var shellContentValue = Shell.GetTabBarIsVisible(shellContent);
-							// Keep container settings out of pages that did not supply their own override.
-							if (shellContent.IsSet(Shell.TabBarIsVisibleProperty) &&
-								ShellItem.HasTabBarVisibilityOverride(page.GetContext(Shell.TabBarIsVisibleProperty)?.Values.GetSpecificity()) &&
-								shellContentValue != Shell.GetTabBarIsVisible(page))
-								Shell.SetTabBarIsVisible(page, shellContentValue);
-							else
-								shell.CurrentItem?.RefreshTabBarVisibility();
+							var shellContentValue = shellContent.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);
+							var pageValue = displayedPage.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);
+
+							if (shellContentValue != pageValue)
+							{
+								// Update the value to the page through SetTabBarIsVisible
+								Shell.SetTabBarIsVisible(displayedPage, shellContentValue);
+							}
 						}
 					}
 				}

@@ -37,7 +37,7 @@ using Microsoft.Maui.Controls.Internals;
 
 namespace Cadenza.Collections
 {
-	internal sealed class OrderedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IList<KeyValuePair<TKey, TValue>>
+	internal class OrderedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IList<KeyValuePair<TKey, TValue>>
 	{
 		readonly Dictionary<TKey, TValue> _dict;
 		readonly List<TKey> _keyOrder;
@@ -429,7 +429,15 @@ namespace Cadenza.Collections
 
 			public int IndexOf(TValue item)
 			{
-				return _odict._dict.Values.IndexOf(item);
+				// Search in key order; the backing Dictionary's enumeration order differs after inserts and removals.
+				var comparer = EqualityComparer<TValue>.Default;
+				for (var i = 0; i < _odict._keyOrder.Count; ++i)
+				{
+					if (comparer.Equals(_odict[i], item))
+						return i;
+				}
+
+				return -1;
 			}
 
 			public void Insert(int index, TValue item)

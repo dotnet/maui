@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
-using System.Xml;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Devices;
 
@@ -15,7 +14,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	[RequireService(
 		[typeof(IProvideValueTarget),
 		 typeof(IValueConverterProvider),
-		 typeof(IXmlLineInfoProvider),
+		 typeof(XamlLineInfo),
 		 typeof(IConverterOptions)])]
 	[RequiresUnreferencedCode("The OnIdiomExtension is not trim safe. Use OnIdiom<T> instead.")]
 	public class OnIdiomExtension : IMarkupExtension

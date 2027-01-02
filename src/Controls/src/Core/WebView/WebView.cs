@@ -21,18 +21,25 @@ namespace Microsoft.Maui.Controls
 	/// The WebView supports navigation events and JavaScript evaluation.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView
+	[ElementHandler<WebViewHandler>]
+	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView, IWebViewSourceChangeState
 	{
+		(int Count, bool ClearsSource)? IWebViewSourceChangeState.QueuedSourceChanges =>
+			GetContext(SourceProperty)?.DelayedSetters is { } queued
+				? (queued.Count, queued.TryPeek(out var next) && next.Value is null)
+				: null;
+
 		/// <summary>Bindable property for <see cref="Source"/>.</summary>
-		public static readonly BindableProperty SourceProperty = BindableProperty.Create(nameof(Source), typeof(WebViewSource), typeof(WebView), default(WebViewSource),
+		[BindableProperty<WebViewSource>]
+		public static readonly BindableProperty SourceProperty = BindableProperty<WebViewSource>.CreateCompatible(nameof(Source), typeof(WebView), default(WebViewSource),
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
-				var source = oldvalue as WebViewSource;
+				var source = oldvalue;
 				if (source != null)
 					source.SourceChanged -= ((WebView)bindable).OnSourceChanged;
 			}, propertyChanged: (bindable, oldvalue, newvalue) =>
 			{
-				var source = newvalue as WebViewSource;
+				var source = newvalue;
 				var webview = (WebView)bindable;
 				if (source != null)
 				{
@@ -41,23 +48,27 @@ namespace Microsoft.Maui.Controls
 				}
 			});
 
-		static readonly BindablePropertyKey CanGoBackPropertyKey = BindableProperty.CreateReadOnly(nameof(CanGoBack), typeof(bool), typeof(WebView), false);
+		static readonly BindablePropertyKey CanGoBackPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(CanGoBack), typeof(WebView), false);
 
 		/// <summary>Bindable property for <see cref="CanGoBack"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty CanGoBackProperty = CanGoBackPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey CanGoForwardPropertyKey = BindableProperty.CreateReadOnly(nameof(CanGoForward), typeof(bool), typeof(WebView), false);
+		static readonly BindablePropertyKey CanGoForwardPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(CanGoForward), typeof(WebView), false);
 
 		/// <summary>Bindable property for <see cref="CanGoForward"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty CanGoForwardProperty = CanGoForwardPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="UserAgent"/>.</summary>
-		public static readonly BindableProperty UserAgentProperty = BindableProperty.Create(nameof(UserAgent), typeof(string), typeof(WebView), null);
+		[BindableProperty<string>]
+		public static readonly BindableProperty UserAgentProperty = BindableProperty<string>.CreateCompatible(nameof(UserAgent), typeof(WebView), null);
 
 		/// <summary>Bindable property for <see cref="Cookies"/>.</summary>
-		public static readonly BindableProperty CookiesProperty = BindableProperty.Create(nameof(Cookies), typeof(CookieContainer), typeof(WebView), null);
+		[BindableProperty<CookieContainer>]
+		public static readonly BindableProperty CookiesProperty = BindableProperty<CookieContainer>.CreateCompatible(nameof(Cookies), typeof(WebView), null);
 
-		readonly Lazy<PlatformConfigurationRegistry<WebView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<WebView> _platformConfigurationRegistry;
 
 		bool _canGoBack;
 		bool _canGoForward;
@@ -67,14 +78,13 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public WebView()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<WebView>>(() => new PlatformConfigurationRegistry<WebView>(this));
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		bool IWebViewController.CanGoBack
 		{
 			get { return CanGoBack; }
-			set { SetValue(CanGoBackPropertyKey, value); }
+			set { SetValueTyped<bool>(CanGoBackPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -82,14 +92,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool CanGoBack
 		{
-			get { return (bool)GetValue(CanGoBackProperty); }
+			get { return GetValue((BindableProperty<bool>)CanGoBackProperty); }
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		bool IWebViewController.CanGoForward
 		{
 			get { return CanGoForward; }
-			set { SetValue(CanGoForwardPropertyKey, value); }
+			set { SetValueTyped<bool>(CanGoForwardPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -97,7 +107,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool CanGoForward
 		{
-			get { return (bool)GetValue(CanGoForwardProperty); }
+			get { return GetValue((BindableProperty<bool>)CanGoForwardProperty); }
 		}
 
 		/// <summary>
@@ -109,8 +119,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public string UserAgent
 		{
-			get { return (string)GetValue(UserAgentProperty); }
-			set { SetValue(UserAgentProperty, value ?? UserAgent); }
+			get { return GetValue((BindableProperty<string>)UserAgentProperty); }
+			set { SetValue((BindableProperty<string>)UserAgentProperty, value ?? UserAgent); }
 		}
 
 		/// <summary>
@@ -118,8 +128,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public CookieContainer Cookies
 		{
-			get { return (CookieContainer)GetValue(CookiesProperty); }
-			set { SetValue(CookiesProperty, value); }
+			get { return GetValue((BindableProperty<CookieContainer>)CookiesProperty); }
+			set { SetValue((BindableProperty<CookieContainer>)CookiesProperty, value); }
 		}
 
 		/// <summary>
@@ -128,8 +138,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(WebViewSourceTypeConverter))]
 		public WebViewSource Source
 		{
-			get { return (WebViewSource)GetValue(SourceProperty); }
-			set { SetValue(SourceProperty, value); }
+			get { return GetValue((BindableProperty<WebViewSource>)SourceProperty); }
+			set { SetValue((BindableProperty<WebViewSource>)SourceProperty, value); }
 		}
 
 		/// <summary>
@@ -353,7 +363,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, WebView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<WebView>(this)).On<T>();
 		}
 
 		/// <inheritdoc/>

@@ -1,8 +1,6 @@
 #nullable disable
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using CoreGraphics;
 using Foundation;
 using ObjCRuntime;
@@ -23,6 +21,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected float PreviousHorizontalOffset, PreviousVerticalOffset;
 
+		// Only known delegators without visible-item overrides can skip the virtual hooks.
+		internal virtual bool CanSkipVisibleItems => GetType() == typeof(ItemsViewDelegator<TItemsView, TViewController>);
+
 		public ItemsViewDelegator(ItemsViewLayout itemsViewLayout, TViewController itemsViewController)
 		{
 			ItemsViewLayout = itemsViewLayout;
@@ -37,22 +38,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void Scrolled(UIScrollView scrollView)
 		{
+			if (TrackScrollWithoutVisibleItems(scrollView))
+				return;
+
 			var (visibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex) = GetVisibleItemsIndex();
 
 			var contentInset = scrollView.AdjustedContentInset;
 			var contentOffsetX = !visibleItems ? 0 : scrollView.ContentOffset.X + contentInset.Left;
 			var contentOffsetY = !visibleItems ? 0 : scrollView.ContentOffset.Y + contentInset.Top;
-
-			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
-			{
-				HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
-				VerticalDelta = contentOffsetY - PreviousVerticalOffset,
-				HorizontalOffset = contentOffsetX,
-				VerticalOffset = contentOffsetY,
-				FirstVisibleItemIndex = firstVisibleItemIndex,
-				CenterItemIndex = centerItemIndex,
-				LastVisibleItemIndex = lastVisibleItemIndex
-			};
 
 			var viewController = ViewController;
 			if (viewController is null)
@@ -60,7 +53,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var itemsView = viewController.ItemsView;
 			var source = viewController.ItemsSource;
-			itemsView.SendScrolled(itemsViewScrolledEventArgs);
+			if (itemsView.HasScrolledObservers)
+			{
+				itemsView.SendScrolled(new ItemsViewScrolledEventArgs
+				{
+					HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
+					VerticalDelta = contentOffsetY - PreviousVerticalOffset,
+					HorizontalOffset = contentOffsetX,
+					VerticalOffset = contentOffsetY,
+					FirstVisibleItemIndex = firstVisibleItemIndex,
+					CenterItemIndex = centerItemIndex,
+					LastVisibleItemIndex = lastVisibleItemIndex
+				});
+			}
 
 			PreviousHorizontalOffset = (float)contentOffsetX;
 			PreviousVerticalOffset = (float)contentOffsetY;
@@ -83,6 +88,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						itemsView.SendRemainingItemsThresholdReached();
 					break;
 			}
+		}
+
+		// Finding the visible items on every scroll is expensive, and only the Scrolled event (its handlers and overrides of
+		// ItemsView.OnScrolled) and the remaining items threshold use them in built-in delegators. When neither does,
+		// Scrolled skips them and only tracks the offsets that the deltas of the next Scrolled event are measured from.
+		bool TrackScrollWithoutVisibleItems(UIScrollView scrollView)
+		{
+			if (!CanSkipVisibleItems
+				|| ViewController is not { ItemsView: { } itemsView } viewController
+				|| itemsView.RemainingItemsThreshold != -1 || itemsView.HasScrolledObservers)
+			{
+				return false;
+			}
+
+			// Scrolled reports offsets of 0 while no item is visible. UIKit's visible index paths are those of its visible
+			// cells, which already have managed peers, unlike the index paths.
+			bool visibleItems = viewController.CollectionView is { } collectionView && collectionView.VisibleCells.Length > 0;
+			var contentInset = scrollView.ContentInset;
+			var contentOffset = scrollView.ContentOffset;
+			PreviousHorizontalOffset = !visibleItems ? 0 : (float)(contentOffset.X + contentInset.Left);
+			PreviousVerticalOffset = !visibleItems ? 0 : (float)(contentOffset.Y + contentInset.Top);
+			return true;
 		}
 
 		public override UIEdgeInsets GetInsetForSection(UICollectionView collectionView, UICollectionViewLayout layout,
@@ -137,20 +164,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (collectionView is null)
 				return default;
 
-			// Sort visible item index paths by section and then by row for consistent order in both grouped and ungrouped sources
-			var indexPathsForVisibleItems = collectionView.IndexPathsForVisibleItems.OrderBy(x => x.Section).ThenBy(x => x.Row).ToList();
+			var visibleIndexPaths = collectionView.IndexPathsForVisibleItems;
+			if (visibleIndexPaths.Length == 0)
+				return default;
 
-			var visibleItems = indexPathsForVisibleItems.Count > 0;
-			NSIndexPath firstVisibleItemIndex = null, centerItemIndex = null, lastVisibleItemIndex = null;
+			var visible = new VisibleItemIndexPaths();
+			foreach (var path in visibleIndexPaths)
+				visible.Track(path);
 
-			if (visibleItems)
-			{
-				firstVisibleItemIndex = GetFirstVisibleIndexPathUsingLayoutAttributes(collectionView, indexPathsForVisibleItems);
-				centerItemIndex = GetCenteredIndexPath(collectionView);
-				lastVisibleItemIndex = indexPathsForVisibleItems.Last();
-			}
-
-			return (visibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
+			return (true, GetFirstVisibleIndexPathUsingLayoutAttributes(collectionView, visible.First),
+				GetCenteredIndexPath(collectionView) ?? visible.FirstByRow, visible.Last);
 		}
 
 		protected virtual (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
@@ -183,19 +206,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return index;
 		}
 
-		static NSIndexPath GetFirstVisibleIndexPathUsingLayoutAttributes(UICollectionView collectionView, IEnumerable<NSIndexPath> indexPathsForVisibleItems)
+		static NSIndexPath GetFirstVisibleIndexPathUsingLayoutAttributes(UICollectionView collectionView, NSIndexPath firstVisibleItem)
 		{
-			if (!indexPathsForVisibleItems.Any())
-				return null;
-
 			var layout = collectionView.CollectionViewLayout;
 			if (layout is null)
-				return indexPathsForVisibleItems.First();
+				return firstVisibleItem;
 
 			var visibleRect = new CGRect(collectionView.ContentOffset, collectionView.Bounds.Size);
 			var layoutAttributes = layout.LayoutAttributesForElementsInRect(visibleRect);
 			if (layoutAttributes is null || layoutAttributes.Length == 0)
-				return indexPathsForVisibleItems.First();
+				return firstVisibleItem;
 
 			var flowLayout = layout as UICollectionViewFlowLayout;
 			bool isVertical = flowLayout?.ScrollDirection != UICollectionViewScrollDirection.Horizontal;
@@ -222,24 +242,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			return firstVisibleIndexPath ?? indexPathsForVisibleItems.First();
+			return firstVisibleIndexPath ?? firstVisibleItem;
 		}
 
 		static NSIndexPath GetCenteredIndexPath(UICollectionView collectionView)
 		{
-			NSIndexPath centerItemIndex = null;
-
-			var indexPathsForVisibleItems = collectionView.IndexPathsForVisibleItems.OrderBy(x => x.Row).ToList();
-
-			if (indexPathsForVisibleItems.Count == 0)
-				return centerItemIndex;
-
-			var firstVisibleItemIndex = indexPathsForVisibleItems.First();
-
 			var centerPoint = new CGPoint(collectionView.Center.X + collectionView.ContentOffset.X, collectionView.Center.Y + collectionView.ContentOffset.Y);
-			var centerIndexPath = collectionView.IndexPathForItemAtPoint(centerPoint);
-			centerItemIndex = centerIndexPath ?? firstVisibleItemIndex;
-			return centerItemIndex;
+			return collectionView.IndexPathForItemAtPoint(centerPoint);
 		}
 
 		public override CGSize GetSizeForItem(UICollectionView collectionView, UICollectionViewLayout layout, NSIndexPath indexPath)

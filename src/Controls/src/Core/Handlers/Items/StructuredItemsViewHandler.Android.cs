@@ -6,7 +6,7 @@ using AndroidX.RecyclerView.Widget;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public partial class StructuredItemsViewHandler<TItemsView> : ItemsViewHandler<TItemsView> where TItemsView : StructuredItemsView
+	public partial class StructuredItemsViewHandler<TItemsView> : ItemsViewHandler<TItemsView>, IScrollToEdgeHandler where TItemsView : StructuredItemsView
 	{
 		protected override IItemsLayout GetItemsLayout() => VirtualView.ItemsLayout;
 
@@ -44,14 +44,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (handler.PlatformView is IMauiRecyclerView<TItemsView> recyclerView)
 			{
-				recyclerView.UpdateAdapter();
+				UpdateAdapterUnlessKeptWhileConnecting(recyclerView);
 				recyclerView.UpdateScrollingMode();
 				recyclerView.UpdateLayoutManager();
 			}
 		}
 
 		public static void MapItemSizingStrategy(StructuredItemsViewHandler<TItemsView> handler, StructuredItemsView itemsView)
-			=> (handler.PlatformView as IMauiRecyclerView<TItemsView>)?.UpdateAdapter();
+		{
+			if (handler.PlatformView is IMauiRecyclerView<TItemsView> recyclerView)
+			{
+				UpdateAdapterUnlessKeptWhileConnecting(recyclerView);
+			}
+		}
+
+		static void UpdateAdapterUnlessKeptWhileConnecting(IMauiRecyclerView<TItemsView> recyclerView)
+		{
+			if (recyclerView is IConnectingAdapterReuse { } reuse && reuse.KeepsAdapterWhileConnecting())
+			{
+				return;
+			}
+
+			recyclerView.UpdateAdapter();
+		}
+
+		/// <summary>Maps <see cref="StructuredItemsView.AnchorMode"/> to the platform view.</summary>
+		/// <param name="handler">The handler for the items view.</param>
+		/// <param name="itemsView">The items view.</param>
+		public static void MapAnchorMode(StructuredItemsViewHandler<TItemsView> handler, StructuredItemsView itemsView)
+			=> (handler.PlatformView as IScrollAnchorRecyclerView)?.UpdateAnchorMode();
+
+		bool IScrollToEdgeHandler.ScrollToStart(bool animate)
+			=> (PlatformView as IScrollAnchorRecyclerView)?.ScrollToStart(animate) ?? false;
+
+		bool IScrollToEdgeHandler.ScrollToEnd(bool animate)
+			=> (PlatformView as IScrollAnchorRecyclerView)?.ScrollToEnd(animate) ?? false;
 
 		void UpdateHeaderFooter(bool isHeader)
 		{
@@ -62,6 +89,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				return;
 			}
+
+			// A templated header or footer updates in place, without asking for a new adapter
+			(recyclerView as IConnectingAdapterReuse)?.ForgetConnectingAdapterOnceConnected();
 
 			var currentTemplate = isHeader ? VirtualView.HeaderTemplate : VirtualView.FooterTemplate;
 
@@ -99,18 +129,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (hasHeaderOrFooter != exists)
 			{
 				// Header/footer was added or removed - item positions shift, so the adapter needs a full rebuild.
-				recyclerView.UpdateAdapter();
+				UpdateAdapterUnlessKeptWhileConnecting(recyclerView);
 			}
 			else if (hasHeaderOrFooter && exists && templateChanged)
 			{
 				// The template itself changed - the existing ViewHolder type may no longer apply.
-				recyclerView.UpdateAdapter();
+				UpdateAdapterUnlessKeptWhileConnecting(recyclerView);
 			}
 			else if (hasHeaderOrFooter && exists && currentTemplate is null && seenBefore)
 			{
 				// No template: header/footer content is baked into a SimpleViewHolder at creation time and
 				// OnBindViewHolder never rebinds it, so a content-only change still needs a full rebuild.
-				recyclerView.UpdateAdapter();
+				UpdateAdapterUnlessKeptWhileConnecting(recyclerView);
 			}
 
 			// Otherwise this is a content-only change on a templated header/footer;

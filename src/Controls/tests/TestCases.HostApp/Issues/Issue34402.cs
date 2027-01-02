@@ -37,7 +37,9 @@ namespace Maui.Controls.Sample.Issues
 				Drawable = new TriangleDrawable(),
 				WidthRequest = 200,
 				HeightRequest = 100,
-				FlowDirection = FlowDirection.LeftToRight
+				FlowDirection = FlowDirection.LeftToRight,
+				// This test expects the mirrored drawing behavior, which is now opt-in (see #41589).
+				MirrorContentForRtl = true
 			};
 
 			var boxViewRtlButton = new Button

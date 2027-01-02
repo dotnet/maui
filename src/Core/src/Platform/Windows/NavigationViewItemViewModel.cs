@@ -79,7 +79,6 @@ namespace Microsoft.Maui.Platform
 		}
 	}
 
-	// XAML {Binding} on this .NET type needs CsWinRT-generated property metadata under NativeAOT.
 	[WinRT.GeneratedBindableCustomProperty]
 	internal partial class NavigationViewItemViewModel : INotifyPropertyChanged
 	{
@@ -142,10 +141,10 @@ namespace Microsoft.Maui.Platform
 			set { this.SetProperty(ref _accessibilityView, value, OnPropertyChanged); }
 		}
 
-		public WBrush? Foreground
-		{
-			get => IconColor ?? (!IsEnabled && DisabledForeground is not null ? DisabledForeground : (IsSelected ? SelectedForeground : UnselectedForeground));
-		}
+		public WBrush? Foreground => GetForeground(SelectedForeground, UnselectedForeground);
+
+		internal WBrush? GetForeground(WBrush? selected, WBrush? unselected) =>
+			IconColor ?? (!IsEnabled && DisabledForeground is not null ? DisabledForeground : (IsSelected ? selected : unselected));
 
 		public WBrush? Background
 		{
@@ -157,6 +156,9 @@ namespace Microsoft.Maui.Platform
 			get => _data?.GetTargetOrDefault();
 			set => _data = value is null ? null : new(value);
 		}
+
+		// Snapshots rely on Data replacing this reference instead of retargeting it.
+		internal WeakReference<object>? DataReference => _data;
 
 		public ObservableCollection<NavigationViewItemViewModel>? MenuItemsSource
 		{
@@ -256,7 +258,20 @@ namespace Microsoft.Maui.Platform
 		void UpdateForeground()
 		{
 			OnPropertyChanged(nameof(Foreground));
+			UpdateIconForeground();
+		}
 
+		internal void SetTabForegroundAndNotify(bool selected, WBrush? value)
+		{
+			if (selected)
+				_selectedForeground = value;
+			else
+				_unselectedForeground = value;
+			OnPropertyChanged(nameof(Foreground));
+		}
+
+		internal void UpdateIconForeground()
+		{
 			if (Icon is WIconElement bi)
 			{
 				if (Foreground is null)

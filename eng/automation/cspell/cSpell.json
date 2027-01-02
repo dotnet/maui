@@ -3,6 +3,7 @@
     "language": "en",
     "words": [
         "Blazor",
+        "Emscripten",
         "Skia",
         "Resizetizer",
         "nugets",
@@ -38,7 +39,10 @@
         "frontmatter",
         "Vally",
         "Markout",
-        "Emscripten"
+        "Emscripten",
+        "Trimmable",
+        "typemap",
+        "Flyouts"
     ],
     "ignoreWords": [],
     "patterns": [

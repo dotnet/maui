@@ -6,7 +6,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Image Name="ThumbImage" Source="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                    <ContentPresenter Content="{TemplateBinding Tag}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

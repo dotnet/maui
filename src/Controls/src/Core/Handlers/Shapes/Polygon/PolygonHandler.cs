@@ -7,6 +7,8 @@ namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class PolygonHandler : ShapeViewHandler
 	{
+		internal override bool IsFrameworkHandlerType => FrameworkHandlerTypes.IsDeclaredInControls(this);
+
 		PointCollection _subscribedPoints;
 
 		public static new IPropertyMapper<Polygon, IShapeViewHandler> Mapper = new PropertyMapper<Polygon, IShapeViewHandler>(ShapeViewHandler.Mapper)

@@ -55,10 +55,8 @@ namespace Microsoft.Maui.Platform
 			float scale = imageView.Window?.GetDisplayDensity() ?? 1.0f;
 
 			imageView.Clear();
-			return image.UpdateSourceAsync(imageView, services, (uiImage) =>
-			{
-				imageView.Image = uiImage;
-			}, scale, cancellationToken);
+			return image.UpdateSourceAsync(imageView, services, load: null, scale,
+				legacySetImage: uiImage => imageView.Image = uiImage, cancellationToken: cancellationToken);
 		}
 
 		/// <summary>
@@ -84,7 +82,7 @@ namespace Microsoft.Maui.Platform
 				return new CGSize(0, 0);
 			}
 
-			CGSize imageSize = imageView.Image.Size;
+			CGSize imageSize = imageView.Image.GetLayoutSize();
 			double imageWidth = imageSize.Width;
 			double imageHeight = imageSize.Height;
 

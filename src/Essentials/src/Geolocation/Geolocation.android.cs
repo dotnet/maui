@@ -97,8 +97,8 @@ namespace Microsoft.Maui.Devices.Sensors
 					AppContext.TryGetSwitch("Microsoft.Maui.Essentials.Android.AcceptApproximateLocationBeforeTimeout", out var enabled) && enabled));
 			listener.LocationHandler = HandleLocation;
 
-			cancellationToken = Utils.TimeoutToken(cancellationToken, request.Timeout);
-			cancellationToken.Register(Cancel);
+			using var timeoutTokenSource = Utils.TimeoutTokenSource(cancellationToken, request.Timeout);
+			using var cancellationRegistration = timeoutTokenSource.Token.Register(Cancel);
 
 			// start getting location updates
 			// make sure to use a thread with a looper
@@ -282,7 +282,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			return (provider, accuracyDistance);
 		}
 
-		// Some devices expose the fused provider before Android added the public API 31 constant.
+		// LocationManager.FusedProvider is annotated as API 31+, but some older devices already expose the "fused" provider.
 		const string FusedProvider = "fused";
 
 		internal static string? SelectProvider(IList<string>? enabledProviders, GeolocationAccuracy accuracy)

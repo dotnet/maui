@@ -2,7 +2,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Handlers;
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 using Microsoft.Maui.Graphics.Skia.Views;
 #else
 using SkiaGraphicsView = System.Object;
@@ -34,7 +34,7 @@ namespace Maui.Controls.Sample.Controls
 
 		public static void MapDrawable(SkiaGraphicsViewHandler handler, IGraphicsView graphicsView)
 		{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 			handler.PlatformView.Drawable = graphicsView.Drawable;
 #endif
 		}

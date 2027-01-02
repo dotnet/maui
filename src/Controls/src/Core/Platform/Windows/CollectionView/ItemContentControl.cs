@@ -22,9 +22,9 @@ namespace Microsoft.Maui.Controls.Platform
 		IViewHandler _handler;
 		DataTemplate _currentTemplate;
 		bool _isMeasureInvalidationPending;
-		ItemTemplateContext _templateContext;
-		bool _isGridWidthMeasurementPending;
-		DispatcherQueueHandler _remeasureGridItem;
+		// Cached so that realizing and recycling items doesn't allocate a delegate per subscription.
+		EventHandler _measureInvalidatedHandler;
+		System.ComponentModel.PropertyChangedEventHandler _propertyChangedHandler;
 
 		public ItemContentControl()
 		{
@@ -255,14 +255,14 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (oldContent != null && _visualElement != null)
 			{
-				_visualElement.MeasureInvalidated -= OnViewMeasureInvalidated;
-				_visualElement.PropertyChanged -= OnViewPropertyChanged;
+				_visualElement.MeasureInvalidated -= _measureInvalidatedHandler ??= OnViewMeasureInvalidated;
+				_visualElement.PropertyChanged -= _propertyChangedHandler ??= OnViewPropertyChanged;
 			}
 
 			if (newContent != null && _visualElement != null)
 			{
-				_visualElement.MeasureInvalidated += OnViewMeasureInvalidated;
-				_visualElement.PropertyChanged += OnViewPropertyChanged;
+				_visualElement.MeasureInvalidated += _measureInvalidatedHandler ??= OnViewMeasureInvalidated;
+				_visualElement.PropertyChanged += _propertyChangedHandler ??= OnViewPropertyChanged;
 				UpdateSemanticProperties(_visualElement);
 			}
 		}

@@ -1,8 +1,8 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Specialized;
-using System.Linq;
 using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
@@ -19,39 +19,45 @@ namespace Microsoft.Maui.Controls
 	public static class BindableLayout
 	{
 		/// <summary>Bindable property for attached property <c>ItemsSource</c>.</summary>
+		[BindableProperty<IEnumerable>]
 		public static readonly BindableProperty ItemsSourceProperty =
-			BindableProperty.CreateAttached("ItemsSource", typeof(IEnumerable), typeof(IBindableLayout), default(IEnumerable),
-				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemsSource = (IEnumerable)n; });
+			BindableProperty<IEnumerable>.CreateCompatible("ItemsSource", typeof(IBindableLayout), default(IEnumerable),
+				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemsSource = n; });
 
 		/// <summary>Bindable property for attached property <c>ItemTemplate</c>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty ItemTemplateProperty =
-			BindableProperty.CreateAttached("ItemTemplate", typeof(DataTemplate), typeof(IBindableLayout), default(DataTemplate),
-				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplate = (DataTemplate)n; });
+			BindableProperty<DataTemplate>.CreateCompatible("ItemTemplate", typeof(IBindableLayout), default(DataTemplate),
+				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplate = n; });
 
 		/// <summary>Bindable property for attached property <c>ItemTemplateSelector</c>.</summary>
+		[BindableProperty<DataTemplateSelector>]
 		public static readonly BindableProperty ItemTemplateSelectorProperty =
-			BindableProperty.CreateAttached("ItemTemplateSelector", typeof(DataTemplateSelector), typeof(IBindableLayout), default(DataTemplateSelector),
-				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplateSelector = (DataTemplateSelector)n; });
+			BindableProperty<DataTemplateSelector>.CreateCompatible("ItemTemplateSelector", typeof(IBindableLayout), default(DataTemplateSelector),
+				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplateSelector = n; });
 
+		[BindableProperty<BindableLayoutController>]
 		static readonly BindableProperty BindableLayoutControllerProperty =
-			 BindableProperty.CreateAttached("BindableLayoutController", typeof(BindableLayoutController), typeof(IBindableLayout), default(BindableLayoutController),
+			 BindableProperty<BindableLayoutController>.CreateCompatible("BindableLayoutController", typeof(IBindableLayout), default(BindableLayoutController),
 				 defaultValueCreator: (b) => new BindableLayoutController((IBindableLayout)b),
-				 propertyChanged: (b, o, n) => OnControllerChanged(b, (BindableLayoutController)o, (BindableLayoutController)n));
+				 propertyChanged: (b, o, n) => OnControllerChanged(b, o, n));
 
 		/// <summary>Bindable property for attached property <c>EmptyView</c>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty EmptyViewProperty =
-			BindableProperty.Create("EmptyView", typeof(object), typeof(IBindableLayout), null, propertyChanged: (b, o, n) => { GetBindableLayoutController(b).EmptyView = n; });
+			BindableProperty<object>.CreateCompatible("EmptyView", typeof(IBindableLayout), null, propertyChanged: (b, o, n) => { GetBindableLayoutController(b).EmptyView = n; });
 
 		/// <summary>Bindable property for attached property <c>EmptyViewTemplate</c>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty EmptyViewTemplateProperty =
-			BindableProperty.Create("EmptyViewTemplate", typeof(DataTemplate), typeof(IBindableLayout), null, propertyChanged: (b, o, n) => { GetBindableLayoutController(b).EmptyViewTemplate = (DataTemplate)n; });
+			BindableProperty<DataTemplate>.CreateCompatible("EmptyViewTemplate", typeof(IBindableLayout), null, propertyChanged: (b, o, n) => { GetBindableLayoutController(b).EmptyViewTemplate = n; });
 
 		/// <summary>Sets the items source for the bindable layout.</summary>
 		/// <param name="b">The bindable object to set the items source on.</param>
 		/// <param name="value">The enumerable collection to use as items source.</param>
 		public static void SetItemsSource(BindableObject b, IEnumerable value)
 		{
-			b.SetValue(ItemsSourceProperty, value);
+			b.SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value);
 		}
 
 		/// <summary>Gets the items source for the bindable layout.</summary>
@@ -59,7 +65,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The enumerable collection used as items source.</returns>
 		public static IEnumerable GetItemsSource(BindableObject b)
 		{
-			return (IEnumerable)b.GetValue(ItemsSourceProperty);
+			return b.GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty);
 		}
 
 		/// <summary>Sets the data template for items in the bindable layout.</summary>
@@ -67,7 +73,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The data template to use for items.</param>
 		public static void SetItemTemplate(BindableObject b, DataTemplate value)
 		{
-			b.SetValue(ItemTemplateProperty, value);
+			b.SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, value);
 		}
 
 		/// <summary>Gets the data template for items in the bindable layout.</summary>
@@ -75,7 +81,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The data template used for items.</returns>
 		public static DataTemplate GetItemTemplate(BindableObject b)
 		{
-			return (DataTemplate)b.GetValue(ItemTemplateProperty);
+			return b.GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty);
 		}
 
 		/// <summary>Sets the template selector for items in the bindable layout.</summary>
@@ -83,7 +89,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The data template selector to use.</param>
 		public static void SetItemTemplateSelector(BindableObject b, DataTemplateSelector value)
 		{
-			b.SetValue(ItemTemplateSelectorProperty, value);
+			b.SetValue((BindableProperty<DataTemplateSelector>)ItemTemplateSelectorProperty, value);
 		}
 
 		/// <summary>Gets the template selector for items in the bindable layout.</summary>
@@ -91,7 +97,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The data template selector used for items.</returns>
 		public static DataTemplateSelector GetItemTemplateSelector(BindableObject b)
 		{
-			return (DataTemplateSelector)b.GetValue(ItemTemplateSelectorProperty);
+			return b.GetValue((BindableProperty<DataTemplateSelector>)ItemTemplateSelectorProperty);
 		}
 
 		/// <summary>Gets the view displayed when the items source is empty.</summary>
@@ -115,7 +121,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The data template used for the empty view.</returns>
 		public static DataTemplate GetEmptyViewTemplate(BindableObject b)
 		{
-			return (DataTemplate)b.GetValue(EmptyViewTemplateProperty);
+			return b.GetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty);
 		}
 
 		/// <summary>Sets the template used to create the empty view.</summary>
@@ -123,17 +129,17 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The data template or selector to use for the empty view. A selector receives the empty view as its item, which may be null.</param>
 		public static void SetEmptyViewTemplate(BindableObject b, DataTemplate value)
 		{
-			b.SetValue(EmptyViewTemplateProperty, value);
+			b.SetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty, value);
 		}
 
 		internal static BindableLayoutController GetBindableLayoutController(BindableObject b)
 		{
-			return (BindableLayoutController)b.GetValue(BindableLayoutControllerProperty);
+			return b.GetValue((BindableProperty<BindableLayoutController>)BindableLayoutControllerProperty);
 		}
 
 		static void SetBindableLayoutController(BindableObject b, BindableLayoutController value)
 		{
-			b.SetValue(BindableLayoutControllerProperty, value);
+			b.SetValue((BindableProperty<BindableLayoutController>)BindableLayoutControllerProperty, value);
 		}
 
 		static void OnControllerChanged(BindableObject b, BindableLayoutController oldC, BindableLayoutController newC)
@@ -232,14 +238,15 @@ namespace Microsoft.Maui.Controls
 
 	class BindableLayoutController
 	{
-		static readonly BindableProperty BindableLayoutTemplateProperty = BindableProperty.CreateAttached("BindableLayoutTemplate", typeof(DataTemplate), typeof(BindableLayoutController), default(DataTemplate));
+		[BindableProperty<DataTemplate>]
+		static readonly BindableProperty BindableLayoutTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible("BindableLayoutTemplate", typeof(BindableLayoutController), default(DataTemplate));
 
 		/// <summary>
 		/// Gets the template reference used to generate a view in the <see cref="BindableLayout"/>.
 		/// </summary>
 		static DataTemplate GetBindableLayoutTemplate(BindableObject b)
 		{
-			return (DataTemplate)b.GetValue(BindableLayoutTemplateProperty);
+			return b.GetValue((BindableProperty<DataTemplate>)BindableLayoutTemplateProperty);
 		}
 
 		/// <summary>
@@ -247,7 +254,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		static void SetBindableLayoutTemplate(BindableObject b, DataTemplate value)
 		{
-			b.SetValue(BindableLayoutTemplateProperty, value);
+			b.SetValue((BindableProperty<DataTemplate>)BindableLayoutTemplateProperty, value);
 		}
 
 		static readonly DataTemplate DefaultItemTemplate = new DataTemplate(() =>
@@ -258,8 +265,12 @@ namespace Microsoft.Maui.Controls
 		});
 
 		readonly WeakReference<IBindableLayout> _layoutWeakReference;
-		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
-		readonly NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
+		// Created on the first INotifyCollectionChanged items source, so a controller that never observes one allocates neither.
+		WeakNotifyCollectionChangedProxy _collectionChangedProxy;
+		NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
+		// Unsubscribes _collectionChangedProxy once this controller is collected. It references only the proxy,
+		// so the controller itself is not finalizable and does not keep its items source and views alive for an extra GC.
+		WeakEventProxyFinalizer _proxyFinalizer;
 		IEnumerable _itemsSource;
 		DataTemplate _itemTemplate;
 		DataTemplateSelector _itemTemplateSelector;
@@ -278,10 +289,7 @@ namespace Microsoft.Maui.Controls
 		public BindableLayoutController(IBindableLayout layout)
 		{
 			_layoutWeakReference = new WeakReference<IBindableLayout>(layout);
-			_collectionChangedEventHandler = ItemsSourceCollectionChanged;
 		}
-
-		~BindableLayoutController() => _collectionChangedProxy.Unsubscribe();
 
 		internal void StartBatchUpdate()
 		{
@@ -298,13 +306,20 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_itemsSource is INotifyCollectionChanged)
 			{
-				_collectionChangedProxy.Unsubscribe();
+				_collectionChangedProxy?.Unsubscribe();
 			}
 
 			_itemsSource = itemsSource;
 
 			if (_itemsSource is INotifyCollectionChanged c)
 			{
+				if (_collectionChangedProxy is null)
+				{
+					_collectionChangedEventHandler = ItemsSourceCollectionChanged;
+					_collectionChangedProxy = new WeakNotifyCollectionChangedProxy();
+					WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _collectionChangedProxy);
+				}
+
 				_collectionChangedProxy.Subscribe(c, _collectionChangedEventHandler);
 			}
 
@@ -477,19 +492,41 @@ namespace Microsoft.Maui.Controls
 
 		void ClearChildren(IBindableLayout layout)
 		{
-			var layoutChildren = layout.Children.OfType<IView>().ToArray();
-			layout.Clear();
+			var children = layout.Children;
+			var count = children.Count;
+			var removedChildren = ArrayPool<IView>.Shared.Rent(count);
+			var removedCount = 0;
 
-			foreach (var child in layoutChildren)
+			try
 			{
-				// Disconnect platform view so when we clear binding context it doesn't run mappers
-				child.DisconnectHandlers();
-
-				// It's our responsibility to clear the manually-set BindingContext for the generated children
-				if (child is BindableObject bindable)
+				for (var i = 0; i < count; i++)
 				{
-					bindable.ClearValue(BindableObject.BindingContextProperty);
+					if (children[i] is IView view)
+					{
+						removedChildren[removedCount++] = view;
+					}
 				}
+
+				layout.Clear();
+
+				for (var i = 0; i < removedCount; i++)
+				{
+					var child = removedChildren[i];
+
+					// Disconnect platform view so when we clear binding context it doesn't run mappers
+					child.DisconnectHandlers();
+
+					// It's our responsibility to clear the manually-set BindingContext for the generated children
+					if (child is BindableObject bindable)
+					{
+						bindable.ClearValue(BindableObject.BindingContextProperty);
+					}
+				}
+			}
+			finally
+			{
+				Array.Clear(removedChildren, 0, removedCount);
+				ArrayPool<IView>.Shared.Return(removedChildren);
 			}
 		}
 
@@ -538,36 +575,93 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			e.Apply(
-				insert: (item, index, _) =>
-				{
-					var layoutChildren = layout.Children;
-					if (layoutChildren.Count == 1 && layoutChildren[0] == _currentEmptyView)
+			// Mirrors NotifyCollectionChangedEventArgsExtensions.Apply without allocating closures and delegates per change.
+			switch (e.Action)
+			{
+				case NotifyCollectionChangedAction.Add:
+					if (e.NewStartingIndex < 0)
 					{
-						layout.RemoveAt(0);
-						_currentEmptyView.DisconnectHandlers();
+						goto case NotifyCollectionChangedAction.Reset;
 					}
 
-					layout.Insert(CreateItemView(item, SelectTemplate(item, layout)), index);
-				},
-				removeAt: (item, index) =>
-				{
-					var child = (IView)layout.Children[index]!;
-					layout.RemoveAt(index);
-
-					// Disconnect platform view so when we clear binding context it doesn't run mappers
-					child.DisconnectHandlers();
-					// It's our responsibility to clear the BindingContext for the children
-					// Given that we've set them manually in CreateItemView
-					ClearBindingContext(child);
-
-					// If we removed the last item, we need to insert the empty view
-					if (layout.Children.Count == 0 && _currentEmptyView != null)
+					for (var i = 0; i < e.NewItems.Count; i++)
 					{
-						layout.Add(_currentEmptyView);
+						InsertItem(layout, e.NewItems[i], i + e.NewStartingIndex);
 					}
-				},
-				reset: CreateChildren);
+
+					break;
+
+				case NotifyCollectionChangedAction.Move:
+					if (e.NewStartingIndex < 0 || e.OldStartingIndex < 0)
+					{
+						goto case NotifyCollectionChangedAction.Reset;
+					}
+
+					for (var i = 0; i < e.OldItems.Count; i++)
+					{
+						RemoveItemAt(layout, e.OldStartingIndex);
+					}
+
+					var insertIndex = e.NewStartingIndex;
+					if (e.OldStartingIndex < e.NewStartingIndex)
+					{
+						insertIndex -= e.OldItems.Count - 1;
+					}
+
+					for (var i = 0; i < e.OldItems.Count; i++)
+					{
+						InsertItem(layout, e.OldItems[i], insertIndex + i);
+					}
+
+					break;
+
+				case NotifyCollectionChangedAction.Remove:
+					if (e.OldStartingIndex < 0)
+					{
+						goto case NotifyCollectionChangedAction.Reset;
+					}
+
+					for (var i = 0; i < e.OldItems.Count; i++)
+					{
+						RemoveItemAt(layout, e.OldStartingIndex);
+					}
+
+					break;
+
+				case NotifyCollectionChangedAction.Reset:
+					CreateChildren();
+					break;
+			}
+		}
+
+		void InsertItem(IBindableLayout layout, object item, int index)
+		{
+			var layoutChildren = layout.Children;
+			if (layoutChildren.Count == 1 && layoutChildren[0] == _currentEmptyView)
+			{
+				layout.RemoveAt(0);
+				_currentEmptyView.DisconnectHandlers();
+			}
+
+			layout.Insert(CreateItemView(item, SelectTemplate(item, layout)), index);
+		}
+
+		void RemoveItemAt(IBindableLayout layout, int index)
+		{
+			var child = (IView)layout.Children[index]!;
+			layout.RemoveAt(index);
+
+			// Disconnect platform view so when we clear binding context it doesn't run mappers
+			child.DisconnectHandlers();
+			// It's our responsibility to clear the BindingContext for the children
+			// Given that we've set them manually in CreateItemView
+			ClearBindingContext(child);
+
+			// If we removed the last item, we need to insert the empty view
+			if (layout.Children.Count == 0 && _currentEmptyView != null)
+			{
+				layout.Add(_currentEmptyView);
+			}
 		}
 
 		void ReplaceChild(object item, IBindableLayout layout, IList layoutChildren, int index)

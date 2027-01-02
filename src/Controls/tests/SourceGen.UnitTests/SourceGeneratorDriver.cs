@@ -18,8 +18,8 @@ public static class SourceGeneratorDriver
 {
 	private static MetadataReference[]? MauiReferences;
 
-	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, string? NoWarn, string LineInfo = "enable", bool EnableIncrementalHotReload = false, bool EnableDiagnostics = true, string Inflator = "SourceGen", string? LineInfoMetadata = null, string? Configuration = null, bool EnablePreviewFeatures = false, bool? LazyRD = null, string? XamlHotReload = null);
-	public static GeneratorDriverRunResult RunGenerator<T>(Compilation compilation, AdditionalFile additionalFile, bool assertNoCompilationErrors = true, IncrementalGeneratorOutputKind disabledOutputs = IncrementalGeneratorOutputKind.None, bool checkAllGeneratedSources = false)
+	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, string? NoWarn, string LineInfo = "enable", bool EnableIncrementalHotReload = false, bool EnableDiagnostics = true, string Inflator = "SourceGen", string? LineInfoMetadata = null, string? Configuration = null, bool EnablePreviewFeatures = false, bool? LazyRD = null, string? TrimmableStyles = null, bool? EnableHotReload = null, bool? InferDataTemplateDataType = null, bool? EnhancedCss = null, bool? SlimBindings = null, bool? Generic = null, bool? GenericResourceResolution = null);
+	public static GeneratorDriverRunResult RunGenerator<T>(Compilation compilation, AdditionalFile additionalFile, bool assertNoCompilationErrors = true, IncrementalGeneratorOutputKind disabledOutputs = IncrementalGeneratorOutputKind.None)
 		where T : IIncrementalGenerator, new()
 		=> RunGenerator<T>(compilation, additionalFiles: [additionalFile], assertNoCompilationErrors, disabledOutputs, checkAllGeneratedSources);
 
@@ -46,10 +46,9 @@ public static class SourceGeneratorDriver
 		if (assertNoCompilationErrors)
 		{
 			var compilationErrors = updatedCompilation.GetDiagnostics()
-				.Where(d => d.Severity == DiagnosticSeverity.Error)
-				.Where(d => d.Location.SourceTree is { } tree && (checkAllGeneratedSources
-					? runResult.GeneratedTrees.Contains(tree)
-					: tree.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)))
+				.Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree?.FilePath is string path
+					&& (path.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)
+						|| path.EndsWith(".css.compiled.sg.cs", StringComparison.OrdinalIgnoreCase)))
 				.ToArray();
 
 			if (compilationErrors.Length > 0)
@@ -117,12 +116,12 @@ public static class SourceGeneratorDriver
 		return (runResult1, runResult2, updatedCompilation2, diagnostics2);
 	}
 
-	public static Compilation CreateMauiCompilation(string name = $"{nameof(SourceGeneratorDriver)}.Generated")
+	public static Compilation CreateMauiCompilation(string name = $"{nameof(SourceGeneratorDriver)}.Generated", OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary)
 	{
 		var references = GetMauiReferences();
 
 		var compilation = CSharpCompilation.Create(name,
-			options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+			options: new CSharpCompilationOptions(outputKind),
 			references: references);
 
 		return compilation;
@@ -152,6 +151,7 @@ public static class SourceGeneratorDriver
 			MetadataReference.CreateFromFile(typeof(Button).Assembly.Location),						//Controls
 			MetadataReference.CreateFromFile(typeof(BindingExtension).Assembly.Location),			//Xaml
 			MetadataReference.CreateFromFile(typeof(Thickness).Assembly.Location),					//Core
+			MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Devices.DeviceInfo).Assembly.Location),	//Essentials
 			MetadataReference.CreateFromFile(typeof(Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebView).Assembly.Location), //Xaml.dll
 			MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Private.Xml").Location),
 			MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Xml.ReaderWriter").Location),
@@ -221,10 +221,16 @@ public static class SourceGeneratorDriver
 #endif
 					"build_property.EnableMauiXamlDiagnostics" => _additionalFile.EnableDiagnostics ? "true" : "false",
 					"build_property.EnableMauiIncrementalHotReload" => _additionalFile.EnableIncrementalHotReload ? "true" : "false",
+					"build_property.MauiEnableHotReload" => _additionalFile.EnableHotReload?.ToString().ToLowerInvariant(),
 					"build_property.MauiXamlLineInfo" => _additionalFile.LineInfo != "default" ? _additionalFile.LineInfo : null,
 					"build_property.MauiXamlNoWarn" => _additionalFile.NoWarn,
 					"build_property.MauiXamlLazyRD" => _additionalFile.LazyRD?.ToString().ToLowerInvariant(),
-					"build_property.MauiXamlHotReload" => _additionalFile.XamlHotReload,
+					"build_property.MauiXamlTrimmableStyles" => _additionalFile.TrimmableStyles,
+					"build_property.MauiXamlInferDataTemplateDataType" => _additionalFile.InferDataTemplateDataType?.ToString().ToLowerInvariant(),
+					"build_property.MauiEnhancedCssEnabled" => _additionalFile.EnhancedCss?.ToString().ToLowerInvariant(),
+					"build_property.MauiXamlSlimBindings" => _additionalFile.SlimBindings?.ToString().ToLowerInvariant(),
+					"build_metadata.additionalfiles.Generic" => _additionalFile.Generic?.ToString().ToLowerInvariant(),
+					"build_property.MauiXamlGenericResourceResolution" => _additionalFile.GenericResourceResolution?.ToString().ToLowerInvariant(),
 					_ => null
 				};
 

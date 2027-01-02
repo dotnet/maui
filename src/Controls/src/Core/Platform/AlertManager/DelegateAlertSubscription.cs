@@ -77,14 +77,6 @@ namespace Microsoft.Maui.Controls.Platform
 			Invoke(() => _promptHandler(sender, arguments), arguments.Result);
 		}
 
-		[Obsolete("Page busy notifications are obsolete and have no replacement. Remove usage or leave an empty implementation. This method will be removed in a future release.")]
-		public void OnPageBusy(Page sender, bool enabled)
-		{
-			// OnPageBusy is obsolete and is not part of the delegate convention - always
-			// route to the platform fallback so busy-indicator behavior is unchanged.
-			_fallback.Value.OnPageBusy(sender, enabled);
-		}
-
 		static void Invoke<T>(Func<Task<T>> invoker, TaskCompletionSource<T> completion)
 		{
 			Task<T>? task;

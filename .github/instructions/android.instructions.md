@@ -109,13 +109,48 @@ protected override void DisconnectHandler(RecyclerView platformView)
 }
 ```
 
-3. **Always dispose Java.Lang.Object derivatives** to prevent memory leaks
+3. **Dispose Java.Lang.Object instances you create** (listeners, callbacks); never dispose the platform view or Android-owned objects
 
 ### Thread Safety
 
 - Android View APIs are **UI-thread-only**
 - Handler methods are called on UI thread by default
 - If accessing from background thread, use `platformView.Post(() => { })`
+
+## Java peers and JNI cost
+
+Each Java peer costs a JNI global ref, a registry entry, GC handles and GC-bridge work. No GC runs early in startup (dotnet/android's `StartupNoGCRegion`),
+so throwaway peers stay registered for seconds. Each navigation in the sample app churned about
+3,000 peers, mostly from these patterns
+([measuring](../../docs/design/MeasuringAllocations.md)):
+
+- **No per-view C# event subscription for framework-wide concerns.** `FocusChange +=`, `Touch +=`,
+  `KeyPress +=` create a Java `I*ListenerImplementor` per view. Use one listener per window
+  (`ViewTreeObserver.GlobalFocusChange`, #41202) or subscribe only where needed. A
+  shared `SetOn*Listener` would clash with user listeners (one per view).
+- **Don't `-=` what you never `+=`**: it still allocates. Track a bool (`_touchHandlerAdded`, #41181).
+- **Read primitives, not boxed Java values.** `ValueAnimator.AnimatedValue` creates a
+  `Java.Lang.Float` per frame; use `AnimatedFraction` for 0..1 animators. `FindViewWithTag(string)`
+  creates a `Java.Lang.String` and walks the tree; keep a reference (#41185).
+- **No `Rect`, `RectF`, `Paint`, `Matrix`, `Path` or `FontMetricsInt` per layout or draw.** Reuse
+  a field, share immutable defaults process-wide, or make one call to a `PlatformInterop.java`
+  helper (#41182, #41185).
+
+  ```csharp
+  // Don't: a Rect peer per layout pass
+  ClipBounds = new ARect(0, 0, Width, Height);
+  // Do: one JNI call, no peer
+  PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
+  ```
+
+- **Cache lookups that change only on configuration changes.** `DeviceDisplay.MainDisplayInfo`
+  cost about 4 peers and 8 JNI calls per read, and a toolkit read it in measure. Cache the
+  `Display` and configuration-dependent values (size, density, orientation), invalidated from
+  `IComponentCallbacks.OnConfigurationChanged`; keep rotation and refresh rate live, since they
+  can change without a configuration change (#41182).
+- **Dispose animators and listeners at animation end**, one listener for both callbacks (#41185).
+- **Guard with a device test** counting
+  `Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count` (#41182).
 
 ## Quick Reference
 
@@ -124,7 +159,7 @@ protected override void DisconnectHandler(RecyclerView platformView)
 | View ambiguous reference | Add `using AView = Android.Views.View;` |
 | Color ambiguous reference | Add `using AColor = Android.Graphics.Color;` |
 | Listener not working | Check lifecycle (register/unregister) |
-| Memory leak | Ensure Dispose() called on Java.Lang.Object |
+| Memory leak | Unregister listeners; dispose Java objects you created |
 | Threading error | Use `platformView.Post()` for UI thread |
 | Gradle 401 / Maven dependency failure | Run `./eng/ingest-maven-deps.sh` — see `copilot-instructions.md` |
 

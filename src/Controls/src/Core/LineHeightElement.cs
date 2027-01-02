@@ -6,13 +6,14 @@ namespace Microsoft.Maui.Controls
 	static class LineHeightElement
 	{
 		/// <summary>Bindable property for <see cref="ILineHeightElement.LineHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty LineHeightProperty =
-			BindableProperty.Create(nameof(ILineHeightElement.LineHeight), typeof(double), typeof(ILineHeightElement), -1.0d,
+			BindableProperty<double>.CreateCompatible(nameof(ILineHeightElement.LineHeight), typeof(ILineHeightElement), -1.0d,
 									propertyChanged: OnLineHeightChanged);
 
-		static void OnLineHeightChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnLineHeightChanged(BindableObject bindable, double oldValue, double newValue)
 		{
-			((ILineHeightElement)bindable).OnLineHeightChanged((double)oldValue, (double)newValue);
+			((ILineHeightElement)bindable).OnLineHeightChanged(oldValue, newValue);
 		}
 
 	}

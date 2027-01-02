@@ -11,7 +11,9 @@ namespace UITest.Appium
 	{
 		Auto,
 		Gesture,
-		Programmatically
+		Programmatically,
+		// Use a pointer drag even on platforms that normally scroll with a wheel.
+		Drag
 	}
 
 	public class AppiumScrollActions : ICommandExecutionGroup

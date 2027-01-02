@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (viewCell?.View == null)
 				return;
 
-			var renderer = viewCell.View.ToPlatform(item.Handler.MauiContext);
+			var renderer = viewCell.View.ToPlatformForHandler(item.Handler.MauiContext);
 			GetEditText(renderer)?.SetOnTouchListener(this);
 
 			foreach (Element descendant in viewCell.View.Descendants())
@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				var element = descendant as VisualElement;
 				if (element == null)
 					continue;
-				renderer = element.ToPlatform(item.Handler.MauiContext);
+				renderer = element.ToPlatformForHandler(item.Handler.MauiContext);
 				GetEditText(renderer)?.SetOnTouchListener(this);
 			}
 		}

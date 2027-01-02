@@ -3,8 +3,7 @@ using System;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	// XAML {Binding} on this .NET type needs CsWinRT-generated property metadata under NativeAOT.
-	[WinRT.GeneratedBindableCustomProperty]
+	[WinRT.GeneratedBindableCustomProperty(["MauiContext", "FormsDataTemplate", "Item", "Container", "ItemHeight", "ItemWidth", "ItemSpacing"], [])]
 	public partial class ItemTemplateContext
 	{
 		readonly WeakReference<BindableObject> _container;

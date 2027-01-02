@@ -60,6 +60,17 @@ namespace Microsoft.Maui.Controls
 		public readonly SetterSpecificity GetClearedSpecificity()
 			=> _count >= 2 ? _second.Specificity : default;
 
+		public readonly T? GetValueBelow(SetterSpecificity upper, SetterSpecificity excluded)
+		{
+			for (var i = _count - 1; i >= 0; i--)
+			{
+				var specificity = GetSpecificityAt(i);
+				if (specificity < upper && specificity != excluded)
+					return GetValueAt(i);
+			}
+			return default;
+		}
+
 		/// <summary>Gets the highest specificity and value.</summary>
 		public readonly KeyValuePair<SetterSpecificity, T> GetSpecificityAndValue()
 			=> _count >= 1

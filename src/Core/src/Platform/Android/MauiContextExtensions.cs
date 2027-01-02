@@ -93,7 +93,7 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			return view.ToPlatform(fragmentMauiContext.MakeScoped(layoutInflater: layoutInflater, fragmentManager: childFragmentManager));
+			return view.ToPlatformForHandler(fragmentMauiContext.MakeScoped(layoutInflater: layoutInflater, fragmentManager: childFragmentManager));
 		}
 
 		internal static IServiceProvider GetApplicationServices(this IMauiContext mauiContext)

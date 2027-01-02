@@ -10,6 +10,10 @@ namespace Microsoft.Maui.Devices
 		/// <summary>
 		/// Gets a value indicating whether haptic feedback is supported on this device.
 		/// </summary>
+		/// <remarks>
+		/// On iOS and Mac Catalyst, this is <see langword="false"/> on devices without haptic hardware,
+		/// such as simulators, iPads and Macs.
+		/// </remarks>
 		bool IsSupported { get; }
 
 		/// <summary>

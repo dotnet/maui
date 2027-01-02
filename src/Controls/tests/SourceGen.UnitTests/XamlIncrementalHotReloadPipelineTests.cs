@@ -1850,6 +1850,42 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 	}
 
 	[Fact]
+	public void ConverterSwap_LookupFallsBackToGenericResources()
+	{
+		const string originalKey = "HotReload_GenericOriginalConverter";
+		const string replacementKey = "HotReload_GenericReplacementConverter";
+		var original = new HotReloadTestConverter();
+		var replacement = new HotReloadTestConverter();
+		Internals.GenericResourceRegistry.Register(
+			() => new Controls.ResourceDictionary { [originalKey] = original, [replacementKey] = replacement },
+			isApplication: false);
+		try
+		{
+			var target = new Label();
+			var binding = new Xaml.BindingExtension();
+
+			binding.Converter = (IValueConverter?)Xaml.XamlComponentRegistry.FindStaticResource(target, originalKey);
+			Assert.Same(original, binding.Converter);
+
+			binding.Converter = (IValueConverter?)Xaml.XamlComponentRegistry.FindStaticResource(target, replacementKey);
+			Assert.Same(replacement, binding.Converter);
+
+			target.Resources[replacementKey] = original;
+			Assert.Same(original, Xaml.XamlComponentRegistry.FindStaticResource(target, replacementKey));
+		}
+		finally
+		{
+			GenericResourceTests.ResetGenericResourceRegistry();
+		}
+	}
+
+	sealed class HotReloadTestConverter : IValueConverter
+	{
+		public object? Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+		public object? ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+	}
+
+	[Fact]
 	public void MultipleMarkupExtensionChanges_UCCompilesWithoutDuplicateLocals()
 	{
 		// Regression: when two property changes in one UpdateComponent() each expand a markup
@@ -3141,5 +3177,76 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		public static readonly EmptyOptions Instance = new();
 		public override bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value)
 		{ value = null; return false; }
+	}
+
+	const string InferredTemplateStubs = """
+		namespace TestApp {
+			public class InferredItem : System.ComponentModel.INotifyPropertyChanged { public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged; public string Name { get; set; } public string Title { get; set; } }
+			public class InferredGroup : System.Collections.Generic.List<InferredItem> { public string Header { get; set; } }
+			public class InferredVm { public System.Collections.Generic.List<InferredGroup> Groups { get; } = new(); public System.Windows.Input.ICommand Cmd { get; set; } public string Label { get; set; } }
+		}
+		""";
+
+	static string InferredTemplatePage(string itemLabel, string extraPageChild, string headerColor) => $$$$"""
+		<?xml version="1.0" encoding="utf-8" ?>
+		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+		             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+		             xmlns:local="clr-namespace:TestApp"
+		             x:Class="TestApp.MainPage" x:Name="Root" x:DataType="local:InferredVm">
+		    <VerticalStackLayout>
+		        <Entry x:Name="Input" />
+		        <CollectionView ItemsSource="{Binding Groups}" IsGrouped="True">
+		            <CollectionView.GroupHeaderTemplate>
+		                <DataTemplate><Label Text="{Binding Header}" TextColor="{{{{headerColor}}}}" /></DataTemplate>
+		            </CollectionView.GroupHeaderTemplate>
+		            <CollectionView.GroupFooterTemplate>
+		                <DataTemplate><Label Text="{Binding Count}" /></DataTemplate>
+		            </CollectionView.GroupFooterTemplate>
+		            <CollectionView.ItemTemplate>
+		                <DataTemplate>
+		                    <VerticalStackLayout>
+		                        <Label Text="{{{{itemLabel}}}}" />
+		                        <Button Command="{Root.BindingContext.Cmd}" CommandParameter="{Binding .}" />
+		                    </VerticalStackLayout>
+		                </DataTemplate>
+		            </CollectionView.ItemTemplate>
+		        </CollectionView>
+		        {{{{extraPageChild}}}}
+		    </VerticalStackLayout>
+		</ContentPage>
+		""";
+
+	[Theory]
+	[InlineData("{Binding Title}", "", "Red", null)]
+	[InlineData("{Binding Name}", "", "Blue", null)]
+	[InlineData("{Binding Name}", "<Button Command=\"{Root.BindingContext.Cmd}\" />", "Red", "Binding(\"BindingContext.Cmd\", source: this)")]
+	[InlineData("{Binding Name}", "<Label Text=\"{Input.Text}\" />", "Red", "Binding(\"Text\", source: __namedElementSource)")]
+	[InlineData("{Binding Name}", "<Button Command=\"{Binding BindingContext.Cmd, Source={x:Reference Root}}\" />", "Red", null)]
+	[InlineData("{Binding Name}", "<Label Text=\"{Binding Label}\" x:DataType=\"{x:Null}\" />", "Red", null)]
+	public void EditsToPageWithInferredTemplatesCompile(string itemLabel, string extraPageChild, string headerColor, string? expectedUCBinding)
+	{
+		XamlHotReloadState.Reset();
+		var (run1, run2) = TwoRunsWithSource(
+			InferredTemplatePage("{Binding Name}", "", "Red"),
+			InferredTemplatePage(itemLabel, extraPageChild, headerColor),
+			InferredTemplateStubs);
+
+		foreach (var run in new[] { run1, run2 })
+		{
+			var compilation = CreateCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(InferredTemplateStubs, path: "Stubs.cs", cancellationToken: TestContext.Current.CancellationToken));
+			foreach (var src in run.Results.SelectMany(r => r.GeneratedSources))
+				compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(src.SourceText.ToString(), path: src.HintName, cancellationToken: TestContext.Current.CancellationToken));
+
+			Assert.DoesNotContain(compilation.GetDiagnostics(TestContext.Current.CancellationToken), d => d.Severity == DiagnosticSeverity.Error);
+			Assert.DoesNotContain(run.Results.SelectMany(r => r.Diagnostics), d => d.Severity >= DiagnosticSeverity.Warning);
+
+			var ic = FindSourceByHintSuffix(run, ".xsg.cs");
+			Assert.NotNull(ic);
+			Assert.Contains("TypedBinding<global::TestApp.InferredItem", ic, StringComparison.Ordinal);
+			Assert.Contains("TypedBinding<global::TestApp.InferredGroup", ic, StringComparison.Ordinal);
+		}
+
+		if (expectedUCBinding is not null)
+			Assert.Contains(expectedUCBinding, FindUCSource(run2, "uc.xsg") ?? "", StringComparison.Ordinal);
 	}
 }

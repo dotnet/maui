@@ -457,22 +457,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		public static Task<UIImage> AssertDoesNotContainColor(this UIImage bitmap, UIColor unexpectedColor, Func<Graphics.RectF, Graphics.RectF>? withinRectModifier = null, ILogger? logger = null)
+			=> AssertDoesNotContainColor(bitmap, unexpectedColor, withinRectModifier, logger, onScanInProgress: null);
+
+		// The callback runs on the scan worker after the first nonmatching pixel, if another pixel remains.
+		public static Task<UIImage> AssertDoesNotContainColor(this UIImage bitmap, UIColor unexpectedColor, Func<Graphics.RectF, Graphics.RectF>? withinRectModifier, ILogger? logger, Action? onScanInProgress)
 		{
+			var pixelData = GetPixelData(bitmap, out _, out _, out var bytesPerRow);
+			unexpectedColor.GetRGBA(out var red, out var green, out var blue, out var alpha);
+			GC.KeepAlive(unexpectedColor);
+			const double colorTolerance = 0.000001;
+			var imageRect = new Graphics.RectF(0, 0, (float)bitmap.Size.Width.Value, (float)bitmap.Size.Height.Value);
+
+			if (withinRectModifier is not null)
+				imageRect = withinRectModifier.Invoke(imageRect);
+
 			return Task.Run(() =>
 			{
-				var imageRect = new Graphics.RectF(0, 0, (float)bitmap.Size.Width.Value, (float)bitmap.Size.Height.Value);
-
-				if (withinRectModifier is not null)
-					imageRect = withinRectModifier.Invoke(imageRect);
-
-				for (int x = (int)imageRect.X; x < (int)imageRect.Width; x++)
+				var firstX = (int)imageRect.X;
+				var firstY = (int)imageRect.Y;
+				var endX = (int)imageRect.Width;
+				var endY = (int)imageRect.Height;
+				for (int x = firstX; x < endX; x++)
 				{
-					for (int y = (int)imageRect.Y; y < (int)imageRect.Height; y++)
+					for (int y = firstY; y < endY; y++)
 					{
-						if (ColorComparison.ARGBEquivalent(bitmap.ColorAtPoint(x, y), unexpectedColor))
+						var pixelLocation = (bytesPerRow * y) + PixelComponentCount * x;
+						if (Math.Abs(pixelData[pixelLocation] / 255.0 - red) <= colorTolerance
+							&& Math.Abs(pixelData[pixelLocation + 1] / 255.0 - green) <= colorTolerance
+							&& Math.Abs(pixelData[pixelLocation + 2] / 255.0 - blue) <= colorTolerance
+							&& Math.Abs(pixelData[pixelLocation + 3] / 255.0 - alpha) <= colorTolerance)
 						{
 							throw new XunitException(CreateColorError(bitmap, $"Color {unexpectedColor} was found at point {x}, {y}."));
 						}
+
+						if (onScanInProgress is not null && x == firstX && y == firstY && (y + 1 < endY || x + 1 < endX))
+							onScanInProgress();
 					}
 				}
 

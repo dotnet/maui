@@ -110,6 +110,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				_canvas.Session = args.DrawingSession;
 				_canvas.CanvasSize = new global::Windows.Foundation.Size(_dirty.Width, _dirty.Height);
+				_canvas.BlendSurfaceSize = new global::Windows.Foundation.Size(actualWidth, actualHeight);
 
 				// Apply adjusted scale via PlatformCanvas (not DrawingSession.Transform directly)
 				// so the scale is tracked in CurrentState.Matrix, allowing any transforms applied
@@ -130,6 +131,7 @@ namespace Microsoft.Maui.Graphics.Platform
 						Matrix3x2.CreateTranslation(_dirty.Width, 0));
 				}
 
+				_canvas.CaptureBaseTransform();
 				_drawable.Draw(_canvas, _dirty);
 			}
 			finally
@@ -140,8 +142,14 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 				finally
 				{
-					_canvas.Session = null;
-					PlatformGraphicsService.ThreadLocalCreator = null;
+					try
+					{
+						_canvas.Session = null;
+					}
+					finally
+					{
+						PlatformGraphicsService.ThreadLocalCreator = null;
+					}
 				}
 			}
 		}

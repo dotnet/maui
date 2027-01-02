@@ -126,12 +126,18 @@ namespace Microsoft.Maui.Controls.Platform
 		public bool HasAnyGestures()
 		{
 			var view = GetView();
-			return view != null && view.GestureRecognizers.OfType<TapGestureRecognizer>().Any()
+			return view != null && view.GestureRecognizersOrEmpty.OfType<TapGestureRecognizer>().Any()
 								|| GetChildElements().GetChildGesturesFor<TapGestureRecognizer>().Any();
 		}
 
 		public IEnumerable<TapGestureRecognizer> TapGestureRecognizers(int count)
-			=> GetView() is { } view ? TapGestureRecognizers(view, count) : Enumerable.Empty<TapGestureRecognizer>();
+		{
+			var view = GetView();
+			if (view == null)
+				return Enumerable.Empty<TapGestureRecognizer>();
+
+			return view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(recognizer => recognizer.NumberOfTapsRequired == count);
+		}
 
 		static IEnumerable<TapGestureRecognizer> TapGestureRecognizers(View view, int count)
 			=> view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(recognizer => recognizer.NumberOfTapsRequired == count);

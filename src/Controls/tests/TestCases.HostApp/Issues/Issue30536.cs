@@ -115,6 +115,15 @@ public class Issue30536 : ContentPage
 		Content = stackLayout;
 	}
 
+#if WINDOWS
+	// Windows API declarations
+	[DllImport("user32.dll")]
+	private static unsafe extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+ 
+	// ShowWindow constants
+	private const int SW_MINIMIZE = 6;
+#endif
+
 	private void OnNewWindowButton_Clicked(object sender, EventArgs e)
 	{
 		secondWindow = new Window(new ContentPage());
@@ -129,6 +138,21 @@ public class Issue30536 : ContentPage
 		Application.Current.OpenWindow(secondWindow);
 	}
 
+	private void MinimizeWindow(Window window)
+	{
+#if WINDOWS
+		if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window win)
+		{
+			// Get window handle directly from MAUI's platform view
+			var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(win);
+			if (hwnd != IntPtr.Zero)
+			{
+				// SAFETY: hwnd is the live handle of a MAUI window; ShowWindow takes no pointers.
+				unsafe { ShowWindow(hwnd, SW_MINIMIZE); }
+			}
+		}
+#endif
+	}
 	private void OnPointerGestureRecognizer_PointerEntered(object sender, PointerEventArgs e)
 	{
 		theBorder.BackgroundColor = Colors.Lime;

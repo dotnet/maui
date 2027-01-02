@@ -161,24 +161,6 @@ namespace Microsoft.Maui.Platform
 			if (AppTitleBarContainer is not null)
 				AppTitleBarContainer.Loaded -= OnAppTitleBarContainerLoaded;
 
-			if (AppTitleBarContainer is Control oldContainer)
-				oldContainer.UnregisterPropertyChangedCallback(Control.ForegroundProperty, _appTitleBarContainerForegroundChangedToken);
-
-			if (AppTitleBarContentControl is { } oldControl)
-			{
-				oldControl.UnregisterPropertyChangedCallback(ContentTemplateProperty, _appTitleBarContentTemplateChangedToken);
-				oldControl.UnregisterPropertyChangedCallback(ContentTemplateSelectorProperty, _appTitleBarContentTemplateSelectorChangedToken);
-				StopWaitingForAppTitleBarLayout(oldControl);
-				oldControl.SizeChanged -= OnAppTitleBarContentControlSizeChanged;
-				if (WindowTitleBarContent is { } customContent && ReferenceEquals(oldControl.Content, customContent))
-					oldControl.Content = null;
-			}
-
-			_templateTitleBarMinHeight = null;
-			_templateTitleBarVisibility = null;
-			ResetAppTitleBarControls();
-			base.OnApplyTemplate();
-
 			AppTitleBarContainer = (FrameworkElement)GetTemplateChild("AppTitleBarContainer");
 			AppTitleBarContentControl = (ContentControl?)GetTemplateChild("AppTitleBarContentControl") ??
 				AppTitleBarContainer.GetDescendantByName<ContentControl>("AppTitleBarContentControl");

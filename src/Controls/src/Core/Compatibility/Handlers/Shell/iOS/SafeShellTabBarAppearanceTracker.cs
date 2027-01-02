@@ -106,7 +106,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					background,
 					titleColor ?? foregroundColor,
 					unselectedColor,
-					useBackgroundColorForSolidPaint: ReferenceEquals(background, appearance.Background),
+					useBackgroundColorForSolidPaint: appearance.UsesBackgroundForTabBar,
 					defaultViewBackgroundColor: _defaultBackgroundColor);
 
 			// Set disabled color in the global appearance for text-only tabs

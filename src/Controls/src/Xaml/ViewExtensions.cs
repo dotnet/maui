@@ -35,9 +35,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides extension methods for loading XAML into objects.
 	/// </summary>
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 	public static class Extensions
 	{
 		/// <summary>

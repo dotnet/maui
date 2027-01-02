@@ -32,5 +32,46 @@ namespace Microsoft.Maui.DeviceTests
 				new[] { Colors.Red.ToWindowsColor(), Colors.Red.ToWindowsColor(), Colors.Blue.ToWindowsColor() },
 				colors);
 		}
+
+		[Fact]
+		public async Task PositionAndColorChangesUpdateIndicatorFills()
+		{
+			var indicatorView = new IndicatorViewStub
+			{
+				Count = 4,
+				Position = 0,
+				IndicatorColor = new SolidPaint(Colors.Red),
+				SelectedIndicatorColor = new SolidPaint(Colors.Blue)
+			};
+
+			var colors = await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(indicatorView);
+
+				global::Windows.UI.Color[] GetColors() =>
+					handler.PlatformView.Items
+						.Cast<WShape>()
+						.Select(shape => Assert.IsType<SolidColorBrush>(shape.Fill).Color)
+						.ToArray();
+
+				indicatorView.Position = 2;
+				handler.UpdateValue(nameof(IIndicatorView.Position));
+				var afterPosition = GetColors();
+
+				indicatorView.IndicatorColor = new SolidPaint(Colors.Green);
+				handler.UpdateValue(nameof(IIndicatorView.IndicatorColor));
+				indicatorView.Position = 3;
+				handler.UpdateValue(nameof(IIndicatorView.Position));
+				var afterColorAndPosition = GetColors();
+
+				return (afterPosition, afterColorAndPosition);
+			});
+
+			var red = Colors.Red.ToWindowsColor();
+			var green = Colors.Green.ToWindowsColor();
+			var blue = Colors.Blue.ToWindowsColor();
+			Assert.Equal(new[] { red, red, blue, red }, colors.afterPosition);
+			Assert.Equal(new[] { green, green, green, blue }, colors.afterColorAndPosition);
+		}
 	}
 }

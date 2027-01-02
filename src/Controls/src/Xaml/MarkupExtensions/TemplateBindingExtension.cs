@@ -55,8 +55,7 @@ namespace Microsoft.Maui.Controls.Xaml
 			if (TypedBinding is null)
 			{
 #pragma warning disable IL2026 // Using member 'Microsoft.Maui.Controls.Binding.Binding(String, BindingMode, IValueConverter, Object, String, Object)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. Using bindings with string paths is not trim safe. Use expression-based binding instead.
-				// This code is only reachable in XamlC compiled code when there is a missing x:DataType and the binding could not be compiled.
-				// In that case, we produce a warning that the binding could not be compiled.
+				// Without a typed binding, the fallback uses a reflection-based string path.
 				return new Binding
 				{
 					Source = RelativeBindingSource.TemplatedParent,

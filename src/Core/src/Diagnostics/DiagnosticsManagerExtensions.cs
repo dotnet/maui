@@ -36,47 +36,30 @@ internal static class DiagnosticsManagerExtensions
 		return view.Handler?.MauiContext?.Services?.GetService<IDiagnosticsManager>();
 	}
 
-	internal static Activity? StartDiagnosticActivity(this IView view, string name)
+	internal static Activity? StartDiagnosticActivity(this IDiagnosticsManager diag, IView view, string name)
 	{
-		if (!RuntimeFeature.IsMeterSupported)
+		// Avoid building the activity name and tags when nobody is listening,
+		// as this runs for every measure and arrange of every view.
+		var activitySource = diag.ActivitySource;
+		if (!activitySource.HasListeners())
 		{
 			return null;
 		}
-
-		var diag = view.GetMauiDiagnostics();
-		if (diag is null)
-		{
-			return null;
-		}
-
-		var elementTypeName = view.GetType().Name;
 
 		diag.GetTags(view, out var tagList);
 
-		var activity = diag.ActivitySource.StartActivity(
+		return activitySource.StartActivity(
 			ActivityKind.Internal,
-			name: $"{name} {elementTypeName}",
+			name: $"{name} {view.GetType().Name}",
 			tags: tagList);
-
-		return activity;
 	}
 
-	internal static void StopDiagnostics(this IView view, Activity? activity, IDiagnosticInstrumentation? instrumentation = null)
+	internal static void StopDiagnostics<TInstrumentation>(this IDiagnosticsManager diag, IView view, Activity? activity, in TInstrumentation instrumentation)
+		where TInstrumentation : struct, IDiagnosticInstrumentation
 	{
-		if (!RuntimeFeature.IsMeterSupported)
-		{
-			return;
-		}
-
-		var diag = view.GetMauiDiagnostics();
-		if (diag is null)
-		{
-			return;
-		}
-
 		activity?.Stop();
 
-		if (instrumentation is not null)
+		if (instrumentation.IsEnabled(diag))
 		{
 			diag.GetTags(view, out var tagList);
 			instrumentation.Stopped(diag, in tagList);

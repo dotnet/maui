@@ -55,22 +55,17 @@ namespace Microsoft.Maui.Handlers
 		{
 			// If we're being disconnected from the xplat element, then we should no longer be managing its children
 			platformView.Refresh -= OnSwipeRefresh;
-			platformView.UpdateContent(null, null);
+			platformView.UpdateContentForHandler(null, null);
 			base.DisconnectHandler(platformView);
 		}
 
 		static void UpdateContent(IRefreshViewHandler handler) =>
-			handler.PlatformView.UpdateContent(handler.VirtualView.Content, handler.MauiContext);
+			handler.PlatformView.UpdateContentForHandler(handler.VirtualView.Content, handler.MauiContext);
 
 		static void UpdateRefreshColor(IRefreshViewHandler handler)
 		{
-			if (handler.VirtualView.RefreshColor == null)
-				return;
-
-			var color = handler.VirtualView.RefreshColor.ToColor()?.ToInt();
-
-			if (color != null)
-				handler.PlatformView.SetColorSchemeColors(color.Value);
+			if (handler.VirtualView.RefreshColor.ToColor() is { } color)
+				handler.PlatformView.SetSingleRefreshColor(color.ToInt());
 		}
 
 		static void UpdateBackground(IRefreshViewHandler handler)

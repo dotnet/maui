@@ -665,16 +665,7 @@ internal static class LayoutFactory2
 		LayoutGroupingInfo? _groupingInfo;
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
-		bool _itemHeightInvalidationPending;
-		bool _keepFirstItemInViewDuringUpdate;
-		WeakReference<CustomUICollectionViewCompositionalLayout>? _pendingFirstItemUpdate;
-
-		internal bool TracksItemHeight { get; set; }
-
-		internal nfloat MeasuredItemHeight { get; private set; }
-
-		internal bool KeepsFirstItemInView => _groupingInfo is not null &&
-			_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView;
+		bool _hasUpdateItems;
 
 		public CustomUICollectionViewCompositionalLayout(LayoutSnapInfo snapInfo, LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? headerFooterInfo, UICollectionViewCompositionalLayoutSectionProvider sectionProvider, UICollectionViewCompositionalLayoutConfiguration configuration, ItemsLayout? itemsLayout) : base(sectionProvider, configuration)
 		{
@@ -734,6 +725,20 @@ internal static class LayoutFactory2
 			}
 		}
 
+		public override void InvalidateLayout(UICollectionViewLayoutInvalidationContext context)
+		{
+			var listener = (CollectionView as MauiCollectionView)?.LayoutInvalidationListener;
+			listener?.LayoutInvalidating();
+			try
+			{
+				base.InvalidateLayout(context);
+			}
+			finally
+			{
+				listener?.LayoutInvalidated();
+			}
+		}
+
 		public override bool ShouldInvalidateLayoutForBoundsChange(CGRect newBounds)
 		{
 			if (newBounds.Size.IsCloseTo(_currentSize))
@@ -753,48 +758,19 @@ internal static class LayoutFactory2
 		{
 			base.PrepareForCollectionViewUpdates(updateItems);
 
-			// CollectionView supplies grouping info even for ungrouped layouts. CarouselView handles its own positioning.
-			// An update without items is only a remeasure, so it must not move the scroll position.
-			_keepFirstItemInViewDuringUpdate = KeepsFirstItemInView && updateItems.Length > 0;
-		}
-
-		internal UICompletionHandler BeginFirstItemUpdate()
-		{
-			// The weak reference also identifies the latest batch, so older completions cannot scroll.
-			var pendingUpdate = _pendingFirstItemUpdate = new(this);
-
-			// The finalizer runs inside UIKit's update animation block, not at completion.
-			return _ =>
-			{
-				if (pendingUpdate.TryGetTarget(out var layout) && layout._pendingFirstItemUpdate == pendingUpdate)
-				{
-					layout.CompleteFirstItemUpdate();
-				}
-			};
-		}
-
-		void CompleteFirstItemUpdate()
-		{
-			_pendingFirstItemUpdate = null;
-			if (Handle == IntPtr.Zero || !KeepsFirstItemInView || _keepFirstItemInViewDuringUpdate ||
-				CollectionView is not { Window: not null } collectionView ||
-				collectionView.CollectionViewLayout != this)
-			{
-				return;
-			}
-
-			var current = collectionView.ContentOffset;
-			if (ResolveFirstItemContentOffset(collectionView, current, scrollIfFrameUnavailable: true) is { } offset &&
-				offset != current)
-			{
-				collectionView.SetContentOffset(offset, false);
-			}
+			_hasUpdateItems = updateItems.Length > 0;
 		}
 
 		public override void FinalizeCollectionViewUpdates()
 		{
 			base.FinalizeCollectionViewUpdates();
 			_keepFirstItemInViewDuringUpdate = false;
+
+			// While the view follows an edge (ScrollAnchorMode), the anchor keeps it there instead.
+			if (CollectionView is Items.MauiCollectionView { IsFollowingEdge: true })
+			{
+				return;
+			}
 
 			if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
@@ -805,12 +781,9 @@ internal static class LayoutFactory2
 						: UICollectionViewScrollPosition.Right;
 				ItemsViewScrollHelper.ForceScrollToLastItem(CollectionView, position);
 			}
-		}
-
-		public override CGPoint TargetContentOffsetForProposedContentOffset(CGPoint proposedContentOffset)
-		{
-			var offset = base.TargetContentOffsetForProposedContentOffset(proposedContentOffset);
-			if (!_keepFirstItemInViewDuringUpdate || CollectionView is not { } collectionView)
+			else if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
+				&& _hasUpdateItems
+				&& CollectionView?.DataSource is not CarouselViewController2)
 			{
 				return offset;
 			}

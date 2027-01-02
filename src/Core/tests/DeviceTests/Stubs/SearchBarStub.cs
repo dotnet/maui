@@ -55,4 +55,9 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 
 		public void SearchButtonPressed() { }
 	}
+
+	public class SearchBarVisibilityStub : SearchBarStub, ISearchBarClearButtonVisibility
+	{
+		public ClearButtonVisibility ClearButtonVisibility { get; set; } = ClearButtonVisibility.WhileEditing;
+	}
 }

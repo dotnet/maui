@@ -8,6 +8,7 @@ const maxFileBytes = 1024 * 1024;
 // gh-aw strips HTML comments from report content before adding trusted provenance.
 const reportPrefix = 'Duplicate detector report fingerprint: ';
 const workflowMarker = '<!-- gh-aw-workflow-call-id: dotnet/maui/issue-duplicate-detector -->';
+const auxiliaryTypes = new Set(['missing_tool', 'missing_data']);
 
 function assert(condition, message) {
     if (!condition) throw new Error(message);
@@ -311,16 +312,26 @@ async function validate({
     const payload = await readJson(agentOutputPath);
     assertKeys(payload, ['items'], ['errors', 'warnings']);
     assert(!payload.errors?.length, 'The agent reported errors; refusing partial publication.');
-    assert(
-        Array.isArray(payload.items) && payload.items.length === 1,
-        'Expected exactly one safe output.',
-    );
+    assert(Array.isArray(payload.items), 'Expected a list of safe outputs.');
+    // Diagnostic reports do not change the outcome; drop them so only the result is published.
+    const auxiliary = payload.items.filter((value) => auxiliaryTypes.has(value?.type));
+    for (const value of auxiliary) {
+        const detail = `${value.tool ?? value.what ?? ''} ${value.reason ?? ''}`;
+        core.warning(`Ignoring ${value.type} report: ${detail}`.slice(0, 500));
+    }
+    payload.items = payload.items.filter((value) => !auxiliaryTypes.has(value?.type));
+    assert(payload.items.length === 1, 'Expected exactly one safe output.');
     assert(
         detectionConclusion === 'success' || detectionConclusion === 'warning',
         'Threat detection did not complete with an acceptable conclusion; refusing the result.',
     );
     const item = payload.items[0];
+    assert(
+        item.type !== 'report_incomplete',
+        `The agent reported an incomplete investigation: ${String(item.reason ?? 'no reason given').slice(0, 500)}`,
+    );
     if (item.type === 'noop') {
+        await fs.writeFile(agentOutputPath, JSON.stringify(payload));
         core.info('No duplicate report requested.');
         return;
     }

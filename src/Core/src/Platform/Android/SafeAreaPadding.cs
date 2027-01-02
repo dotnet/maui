@@ -1,48 +1,27 @@
 using System;
-using Android.Content;
 using AndroidX.Core.View;
-using ARect = Android.Graphics.Rect;
 
 namespace Microsoft.Maui.Platform;
 
-internal readonly record struct SafeAreaPadding(double Left, double Right, double Top, double Bottom)
-{
-	public static SafeAreaPadding Empty { get; } = new(0, 0, 0, 0);
-	public bool IsEmpty { get; } = Left == 0 && Right == 0 && Top == 0 && Bottom == 0;
-}
+internal readonly record struct SafeAreaPadding(int Left, int Top, int Right, int Bottom);
 
-internal static class WindowInsetsExtensions
+/// <summary>
+/// The system bars, display cutout and IME insets of a <see cref="WindowInsetsCompat"/>, read as
+/// ints so that no <c>AndroidX.Core.Graphics.Insets</c> peer is created per type and pass.
+/// </summary>
+internal readonly record struct SafeAreaInsets(SafeAreaPadding SystemBars, SafeAreaPadding DisplayCutout, SafeAreaPadding Ime)
 {
-	public static SafeAreaPadding ToSafeAreaInsetsPx(this WindowInsetsCompat insets, Context? context)
+	[ThreadStatic]
+	static int[]? t_buffer;
+
+	public static SafeAreaInsets Read(WindowInsetsCompat insets)
 	{
-		if (context == null)
-			return SafeAreaPadding.Empty;
-
-		// Get system bars insets (status bar, navigation bar)
-		var systemBars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars());
-
-		// Get display cutout insets if available (API 28+)
-		var displayCutout = insets.GetInsets(WindowInsetsCompat.Type.DisplayCutout());
-
+		// Values are copied out before returning, so a nested read cannot observe a partial buffer.
+		var buffer = t_buffer ??= new int[12];
+		PlatformInterop.GetSafeAreaInsets(insets, buffer);
 		return new(
-			Math.Max(systemBars?.Left ?? 0, displayCutout?.Left ?? 0),
-			Math.Max(systemBars?.Right ?? 0, displayCutout?.Right ?? 0),
-			Math.Max(systemBars?.Top ?? 0, displayCutout?.Top ?? 0),
-			Math.Max(systemBars?.Bottom ?? 0, displayCutout?.Bottom ?? 0)
-		);
-	}
-
-	public static SafeAreaPadding GetKeyboardInsetsPx(this WindowInsetsCompat insets, Context? context)
-	{
-		if (context == null)
-			return SafeAreaPadding.Empty;
-
-		// Get keyboard insets if available (API 30+)
-		var keyboard = insets.GetInsets(WindowInsetsCompat.Type.Ime());
-		var keyboardHeight = keyboard?.Bottom ?? 0;
-
-		// The keyboard inset should represent the distance from the bottom of the screen
-		// to the top of the keyboard. This is the correct value to use for bottom padding.
-		return new(0, 0, 0, keyboardHeight);
+			new(buffer[0], buffer[1], buffer[2], buffer[3]),
+			new(buffer[4], buffer[5], buffer[6], buffer[7]),
+			new(buffer[8], buffer[9], buffer[10], buffer[11]));
 	}
 }

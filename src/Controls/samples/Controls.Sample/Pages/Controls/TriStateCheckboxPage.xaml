@@ -1,0 +1,42 @@
+<views:BasePage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:views="clr-namespace:Maui.Controls.Sample.Pages.Base"
+    x:Class="Maui.Controls.Sample.Pages.TriStateCheckboxPage"
+    Title="TriStateCheckbox">
+    <views:BasePage.Content>
+        <Grid>
+            <ScrollView>
+                <VerticalStackLayout Margin="12" Spacing="8">
+                    <Label Text="Default" Style="{StaticResource Headline}" />
+                    <TriStateCheckbox />
+                    <Label Text="Checked" Style="{StaticResource Headline}" />
+                    <TriStateCheckbox IsChecked="True" />
+                    <Label Text="Indeterminate" Style="{StaticResource Headline}" />
+                    <TriStateCheckbox IsChecked="{x:Null}" />
+                    <Label Text="Colored" Style="{StaticResource Headline}" />
+                    <TriStateCheckbox Color="Purple" IsChecked="{x:Null}" />
+                    <Label Text="Disabled" Style="{StaticResource Headline}" />
+                    <HorizontalStackLayout>
+                        <TriStateCheckbox IsEnabled="False" />
+                        <TriStateCheckbox IsEnabled="False" IsChecked="True" />
+                        <TriStateCheckbox IsEnabled="False" IsChecked="{x:Null}" />
+                    </HorizontalStackLayout>
+                    <Label Text="Disabled Colored" Style="{StaticResource Headline}" />
+                    <TriStateCheckbox IsEnabled="False" Color="Purple" IsChecked="{x:Null}" />
+                    <Label Text="Change IsChecked" Style="{StaticResource Headline}" />
+                    <HorizontalStackLayout Spacing="12">
+                        <TriStateCheckbox x:Name="StateCheckBox" AutomationId="TriStateGalleryCheckBox" />
+                        <Label VerticalOptions="Center"
+                               Text="{Binding IsChecked, Source={x:Reference StateCheckBox}, x:DataType=TriStateCheckbox, TargetNullValue='State: Indeterminate', StringFormat='IsChecked: {0}'}" />
+                    </HorizontalStackLayout>
+                    <HorizontalStackLayout Spacing="12">
+                        <Label Text="Three-state mode" VerticalOptions="Center" />
+                        <Switch IsToggled="{Binding TriState, Source={x:Reference StateCheckBox}, x:DataType=TriStateCheckbox, Mode=TwoWay}" />
+                    </HorizontalStackLayout>
+                    <Label Text="Tap to cycle states. Turning three-state mode off resets indeterminate to unchecked." />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+    </views:BasePage.Content>
+</views:BasePage>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui21693">
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <Color x:Key="LightTextColor">#000000</Color>
+            <Color x:Key="DarkTextColor">#FFFFFF</Color>
+            <AppThemeBinding x:Key="ThemedTextColor"
+                             Light="{StaticResource LightTextColor}"
+                             Dark="{StaticResource DarkTextColor}" />
+            <AppThemeBinding x:Key="LiteralTextColor" Light="#000000" Dark="#FFFFFF" />
+            <AppThemeBinding x:Key="ThemedOpacity" Light="0.5" Dark="0.8" />
+            <AppThemeBinding x:Key="ThemedFontSize" Light="14" Dark="20" />
+        </ResourceDictionary>
+    </ContentPage.Resources>
+    <VerticalStackLayout>
+        <Label x:Name="FirstLabel" TextColor="{DynamicResource ThemedTextColor}" />
+        <Label x:Name="SecondLabel" TextColor="{DynamicResource ThemedTextColor}" />
+        <Label x:Name="LiteralLabel" TextColor="{DynamicResource LiteralTextColor}" />
+        <Label x:Name="DynamicOpacityLabel" Opacity="{DynamicResource ThemedOpacity}" />
+        <Label x:Name="InlineOpacityLabel" Opacity="{AppThemeBinding Light=0.5, Dark=0.8}" />
+        <Label x:Name="DynamicFontSizeLabel" />
+        <Label x:Name="GradientLabel">
+            <Label.Background>
+                <LinearGradientBrush>
+                    <GradientStop Color="{DynamicResource LiteralTextColor}" Offset="0" />
+                    <GradientStop Color="Red" Offset="1" />
+                </LinearGradientBrush>
+            </Label.Background>
+        </Label>
+        <Label x:Name="RemovedDictionaryLabel" />
+    </VerticalStackLayout>
+</ContentPage>

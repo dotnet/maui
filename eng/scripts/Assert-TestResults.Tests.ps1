@@ -43,6 +43,19 @@ Describe 'Direct test result validation' {
         { & $scriptPath -ResultsDirectory $directory } | Should -Throw '*no executed tests*'
     }
 
+    It 'accepts an all-skipped shard only with AllowAllSkipped' {
+        $directory = Join-Path $TestDrive 'all-skipped'
+        New-Item -ItemType Directory -Force -Path $directory | Out-Null
+        @"
+<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Results><UnitTestResult testName="Skipped on this platform" outcome="NotExecuted" /></Results>
+  <ResultSummary outcome="Completed"><Counters total="1" executed="0" notExecuted="1" failed="0" error="0" aborted="0" timeout="0" /></ResultSummary>
+</TestRun>
+"@ | Set-Content -LiteralPath (Join-Path $directory 'report.trx')
+        { & $scriptPath -ResultsDirectory $directory } | Should -Throw '*executed any tests*'
+        { & $scriptPath -ResultsDirectory $directory -AllowAllSkipped } | Should -Not -Throw
+    }
+
     It 'rejects failed tests independently of launcher success' {
         $directory = Join-Path $TestDrive 'failed'
         Write-TestTrx $directory -Failed 1

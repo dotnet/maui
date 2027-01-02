@@ -6,6 +6,6 @@ static class IXmlLineInfoExtensions
 {
 	public static IXmlLineInfo Clone(this IXmlLineInfo xmlLineInfo)
 	{
-		return new XmlLineInfo(xmlLineInfo.LineNumber, xmlLineInfo.LinePosition);
+		return new XmlLineInfo(xmlLineInfo.LineNumber, xmlLineInfo.LinePosition, xmlLineInfo.HasLineInfo());
 	}
 }

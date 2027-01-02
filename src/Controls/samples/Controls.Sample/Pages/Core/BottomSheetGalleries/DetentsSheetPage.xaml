@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:Maui.Controls.Sample.ViewModels"
+    x:Class="Maui.Controls.Sample.Pages.DetentsSheetPage"
+    x:DataType="vm:DetentsSheetViewModel"
+    BottomSheet.IsEnabled="True"
+    BottomSheet.Detents="{Binding Detents}"
+    BottomSheet.SelectedDetent="{Binding SelectedDetent}">
+    <VerticalStackLayout Padding="24" Spacing="12">
+        <Label Text="{Binding DetentsText}" FontSize="20" FontAttributes="Bold" />
+        <Label Text="Drag the sheet or use the buttons. SelectedDetent is bound two-way to the view model." />
+        <Label Text="{Binding SelectedDetentText}" FontAttributes="Bold" />
+        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Detents}" Spacing="8">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate x:DataType="BottomSheetDetent">
+                    <Button Text="{Binding ., StringFormat='Select {0}'}" Clicked="OnSelectClicked" />
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </VerticalStackLayout>
+        <Button Text="Select null (smallest)" Clicked="OnSelectNullClicked" />
+        <Button Text="Close" Clicked="OnCloseClicked" />
+    </VerticalStackLayout>
+</ContentPage>

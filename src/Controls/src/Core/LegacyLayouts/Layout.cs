@@ -94,12 +94,15 @@ namespace Microsoft.Maui.Controls.Compatibility
 	{
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsClippedToBoundsProperty = ClippedToBoundsElement.IsClippedToBoundsProperty;
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		bool _hasDoneLayout;
@@ -130,8 +133,8 @@ namespace Microsoft.Maui.Controls.Compatibility
 		/// </summary>
 		public bool IsClippedToBounds
 		{
-			get => (bool)GetValue(IsClippedToBoundsProperty);
-			set => SetValue(IsClippedToBoundsProperty, value);
+			get => GetValue((BindableProperty<bool>)IsClippedToBoundsProperty);
+			set => SetValue((BindableProperty<bool>)IsClippedToBoundsProperty, value);
 		}
 
 		/// <summary>
@@ -141,8 +144,8 @@ namespace Microsoft.Maui.Controls.Compatibility
 		/// <remarks>The padding is the space between the bounds of a layout and the bounding region into which its children should be arranged into.</remarks>
 		public Thickness Padding
 		{
-			get => (Thickness)GetValue(PaddingElement.PaddingProperty);
-			set => SetValue(PaddingElement.PaddingProperty, value);
+			get => GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty);
+			set => SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value);
 		}
 
 		/// <summary>
@@ -156,8 +159,8 @@ namespace Microsoft.Maui.Controls.Compatibility
 		/// </value>
 		public bool CascadeInputTransparent
 		{
-			get => (bool)GetValue(CascadeInputTransparentProperty);
-			set => SetValue(CascadeInputTransparentProperty, value);
+			get => GetValue((BindableProperty<bool>)CascadeInputTransparentProperty);
+			set => SetValue((BindableProperty<bool>)CascadeInputTransparentProperty, value);
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => default(Thickness);

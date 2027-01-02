@@ -29,7 +29,7 @@ namespace Microsoft.Maui.ApplicationModel.Communication
 			return Task.FromResult(true);
 		}
 
-		static Intent CreateIntent(EmailMessage message)
+		internal static Intent CreateIntent(EmailMessage message)
 		{
 			var action = (message?.Attachments?.Count ?? 0) switch
 			{
@@ -40,7 +40,9 @@ namespace Microsoft.Maui.ApplicationModel.Communication
 			var intent = new Intent(action);
 
 			if (action == Intent.ActionSendto)
-				intent.SetData(Uri.Parse("mailto:"));
+				intent.SetData(Uri.Parse(message is not null && message.BodyFormat == EmailBodyFormat.PlainText
+					? GetMailToUri(message)
+					: "mailto:"));
 			else
 				intent.SetType(FileMimeTypes.EmailMessage);
 

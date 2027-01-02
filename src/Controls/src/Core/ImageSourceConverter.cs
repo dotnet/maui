@@ -6,7 +6,6 @@ using Microsoft.Maui.Controls.Xaml;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="TypeConverter"/> that converts strings and URIs to <see cref="ImageSource"/> objects.</summary>
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.ImageSourceTypeConverter")]
 	public sealed class ImageSourceConverter : TypeConverter
 	{
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
@@ -26,7 +25,7 @@ namespace Microsoft.Maui.Controls
 			var strValue = value?.ToString();
 			if (strValue is not null)
 			{
-				return Uri.TryCreate(strValue, UriKind.Absolute, out Uri? uri) && uri.Scheme != "file" ? ImageSource.FromUri(uri) : ImageSource.FromFile(strValue);
+				return ImageSource.FromFileOrUri(strValue);
 			}
 
 			throw new InvalidOperationException(string.Format("Cannot convert \"{0}\" into {1}", strValue, typeof(ImageSource)));

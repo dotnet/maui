@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapDrawable(IGraphicsViewHandler handler, IGraphicsView graphicsView) { }
 		public static void MapFlowDirection(IGraphicsViewHandler handler, IGraphicsView graphicsView) { }
+		public static void MapMirrorContentForRtl(IGraphicsViewHandler handler, IGraphicsView graphicsView) { }
 
 		public static void MapInvalidate(IGraphicsViewHandler handler, IGraphicsView graphicsView, object? arg) { }
 	}

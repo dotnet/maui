@@ -1,7 +1,5 @@
 #nullable disable
 using System;
-using Android.Graphics.Drawables;
-using AndroidX.AppCompat.Widget;
 using Google.Android.Material.Button;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Handlers;
@@ -27,13 +25,7 @@ namespace Microsoft.Maui.Controls.Platform
 			var context = materialButton.Context;
 			if (context == null)
 				return;
-			var icon = materialButton.Icon;
-
-			if (icon == null)
-			{
-				Drawable[] drawables = materialButton.GetCompoundDrawablesRelative();
-				icon = drawables[3];
-			}
+			var icon = materialButton.Icon ?? PlatformInterop.GetBottomCompoundDrawable(materialButton);
 
 			if (icon != null &&
 				!String.IsNullOrEmpty(button.Text))

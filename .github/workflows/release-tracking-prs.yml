@@ -2,16 +2,17 @@ name: Release tracking PRs
 
 on:
   schedule:
-    - cron: '20 */6 * * *'
+    - cron: '20 5 * * 1' # Weekly fallback (Monday 05:20 UTC); events normally trigger this workflow.
   workflow_dispatch:
   push:
     branches:
       - main
-  # Merges into net11 must activate trusted default-branch automation even
-  # before the release tooling has been copied into that servicing branch.
-  # Never check out or execute PR-controlled workflow/script code here.
-  pull_request_target:
-    types: [closed]
+  # The existing net11 push workflow wakes this reconciler on the default branch.
+  # Polling a verified merge from main avoids the public pull_request_target restriction
+  # and does not require installing this workflow on the servicing branch.
+  workflow_run:
+    workflows: ['Forward servicing fixes']
+    types: [completed]
     branches: [net11]
 
 permissions:
@@ -25,12 +26,9 @@ jobs:
   reconcile:
     if: >-
       github.repository == 'dotnet/maui' &&
-      (github.event_name != 'pull_request_target' ||
-       (github.event.pull_request.merged &&
-        github.event.pull_request.head.repo.full_name == 'dotnet/maui' &&
-        (startsWith(github.event.pull_request.head.ref, 'candidate/') ||
-         startsWith(github.event.pull_request.head.ref, 'inflight/') ||
-         startsWith(github.event.pull_request.head.ref, 'automation/normalization/'))))
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

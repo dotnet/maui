@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public DataTemplate CurrentTemplate
 		{
 			get => _currentTemplate is not null && _currentTemplate.TryGetTarget(out var target) ? target : null;
-			private set => _currentTemplate = value is null ? null : new(value);
+			private set => WeakReferenceExtensions.SetWeakTarget(ref _currentTemplate, value);
 		}
 
 		// Keep track of the cell size so we can verify whether a measure invalidation 
@@ -45,6 +45,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _bound;
 
 		internal CGSize CurrentSize => _size.ToCGSize();
+
+		// Bookkeeping for the ItemsViewController that binds this cell. A cell is dequeued from, and bound
+		// by, a single controller, so these let it skip work on every rebind while scrolling.
+		internal bool IsSubscribedToItemsViewController { get; set; }
+		internal bool IsRealizedInItemsViewController { get; set; }
 
 		[Export("initWithFrame:")]
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
@@ -61,7 +66,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal IPlatformViewHandler PlatformHandler
 		{
 			get => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
-			set => _handler = value == null ? null : new(value);
+			set => WeakReferenceExtensions.SetWeakTarget(ref _handler, value);
 		}
 
 		public override void ConstrainTo(CGSize constraint)
@@ -296,6 +301,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CurrentTemplate = measurementCell.CurrentTemplate;
 			_size = measurementCell._size;
 			SetRenderer(measurementCell.PlatformHandler);
+			this.TransferAccessibilityTraitState(measurementCell);
 			_bound = true;
 			((IPlatformMeasureInvalidationController)this).InvalidateMeasure();
 		}

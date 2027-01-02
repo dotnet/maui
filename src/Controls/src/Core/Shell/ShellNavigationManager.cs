@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls
 		readonly Shell _shell;
 		ShellNavigatedEventArgs _accumulatedEvent;
 		bool _accumulateNavigatedEvents;
+		(ShellSection Section, ShellNavigatingEventArgs Proposal) _tabReselection;
 		public bool AccumulateNavigatedEvents => _accumulateNavigatedEvents;
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
 		public event EventHandler<ShellNavigatingEventArgs> Navigating;
@@ -74,6 +75,8 @@ namespace Microsoft.Maui.Controls
 
 			int leadingPops = ShellUriHandler.CountLeadingDotDotSegments(state.FullLocation);
 
+			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
+			bool isPopping = isRelativePopping || shellNavigationParameters.IsBottomSheetDismissal;
 			var parameters = shellNavigationParameters.Parameters ?? new ShellRouteParameters();
 
 			ShellNavigationSource source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
@@ -158,114 +161,243 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			if (shellNavigationParameters.DismissalStillApplies is { } dismissalStillApplies && !dismissalStillApplies())
+			{
+				if (registeredPagePushingRoute)
+				{
+					Routing.UnregisterImplicitPageRoute(shellNavigationParameters.PagePushing, pagePushingRoute, previousPagePushingRoute);
+				}
+			}
+
+				return;
+			}
+
 			Routing.RegisterImplicitPageRoutes(_shell);
 
+			// The navigation's own page transition, installed now that it runs (after any deferral) and removed when
+			// it ends, however it ends.
+			using var transitionScope = new Animations.ShellTransitionScope(_shell, shellNavigationParameters.PageTransition);
+
 			_accumulateNavigatedEvents = true;
-
-			var uri = navigationRequest.Request.FullUri;
-			var queryString = navigationRequest.Query;
-
-			// Seed path parameters from templated route segments BEFORE the
-			// query string. SetQueryStringParameters only adds keys that are
-			// not already present, so path parameters win over a query-string
-			// parameter with the same name (matches ASP.NET Core / Blazor
-			// route-template precedence and lets templated routes override
-			// stale query-string values). For literal-only routes this
-			// dictionary is empty, so the existing behavior is preserved.
-			var pathParameters = navigationRequest.Request.PathParameters;
-			if (pathParameters != null && pathParameters.Count > 0)
+			bool completed = false;
+			bool reachedDestination = false;
+			var previouslyVisiblePage = _shell.CurrentPage;
+			try
 			{
-				// Use "only add if not present" so caller-supplied programmatic
-				// parameters (from GoToAsync overload) take precedence over
-				// path-extracted values. Path params still win over query strings
-				// because SetQueryStringParameters also uses this semantics.
-				foreach (var kvp in pathParameters)
+				var uri = navigationRequest.Request.FullUri;
+				var queryString = navigationRequest.Query;
+
+				// Seed path parameters from templated route segments BEFORE the
+				// query string. SetQueryStringParameters only adds keys that are
+				// not already present, so path parameters win over a query-string
+				// parameter with the same name (matches ASP.NET Core / Blazor
+				// route-template precedence and lets templated routes override
+				// stale query-string values). For literal-only routes this
+				// dictionary is empty, so the existing behavior is preserved.
+				var pathParameters = navigationRequest.Request.PathParameters;
+				if (pathParameters != null && pathParameters.Count > 0)
 				{
-					parameters.AddPathParameterIfMissing(kvp.Key, kvp.Value);
+					// Use "only add if not present" so caller-supplied programmatic
+					// parameters (from GoToAsync overload) take precedence over
+					// path-extracted values. Path params still win over query strings
+					// because SetQueryStringParameters also uses this semantics.
+					foreach (var kvp in pathParameters)
+					{
+						if (!parameters.ContainsKey(kvp.Key))
+							parameters[kvp.Key] = kvp.Value;
+					}
+
+					// Also seed route-prefixed keys so intermediate (non-last) pages
+					// receive path params through ApplyQueryAttributes prefix filtering.
+					// For a route "product/{sku}", the prefix is "product/{sku}." so
+					// the key "product/{sku}.sku" delivers "sku" to that page.
+					var globalRoutes = navigationRequest.Request.GlobalRoutes;
+					if (globalRoutes != null)
+					{
+						foreach (var routeKey in globalRoutes)
+						{
+							if (!Routing.IsTemplateRoute(routeKey))
+								continue;
+							if (!Routing.TryGetRouteTemplate(routeKey, out var tmpl))
+								continue;
+							foreach (var seg in tmpl.Segments)
+							{
+								if (!seg.IsParameter)
+									continue;
+								if (pathParameters.TryGetValue(seg.Value, out var val))
+								{
+									var prefixedKey = $"{routeKey}.{seg.Value}";
+									if (!parameters.ContainsKey(prefixedKey))
+										parameters[prefixedKey] = val;
+								}
+							}
+						}
+					}
 				}
-			}
 
-			// Intermediate pages use their own captures even when another route
-			// overwrites an unprefixed parameter with the same name.
-			var prefixedPathParameters = navigationRequest.Request.PrefixedPathParameters;
-			if (prefixedPathParameters != null)
-			{
-				foreach (var kvp in prefixedPathParameters)
+				parameters.SetQueryStringParameters(queryString);
+				ApplyQueryAttributes(_shell, parameters, false, false);
+
+				var shellItem = navigationRequest.Request.Item;
+				var shellSection = navigationRequest.Request.Section;
+				var currentShellSection = _shell.CurrentItem?.CurrentItem;
+				var nextActiveSection = shellSection ?? shellItem?.CurrentItem;
+
+				ShellContent shellContent = navigationRequest.Request.Content;
+				bool modalStackPreBuilt = false;
+
+				// check for any pending navigations that need to complete
+				while (currentShellSection?.PendingNavigationTask != null)
 				{
-					parameters.AddPathParameterIfMissing(kvp.Key, kvp.Value);
+					await (currentShellSection?.PendingNavigationTask ?? Task.CompletedTask);
+
+					if (recomputeRelativePopOnResume)
+					{
+						RecomputeRelativePopRequest();
+						shellItem = navigationRequest.Request.Item;
+						shellSection = navigationRequest.Request.Section;
+						nextActiveSection = shellSection ?? shellItem?.CurrentItem;
+						shellContent = navigationRequest.Request.Content;
+					}
 				}
-			}
 
-			parameters.SetQueryStringParameters(queryString);
-			ApplyQueryAttributes(_shell, parameters, false, false);
-
-			var shellItem = navigationRequest.Request.Item;
-			var shellSection = navigationRequest.Request.Section;
-			var currentShellSection = _shell.CurrentItem?.CurrentItem;
-			var nextActiveSection = shellSection ?? shellItem?.CurrentItem;
-
-			ShellContent shellContent = navigationRequest.Request.Content;
-			bool modalStackPreBuilt = false;
-
-			// check for any pending navigations that need to complete
-			while (currentShellSection?.PendingNavigationTask != null)
-			{
-				await (currentShellSection?.PendingNavigationTask ?? Task.CompletedTask);
-
-				if (recomputeRelativePopOnResume)
-				{
-					RecomputeRelativePopRequest();
-					shellItem = navigationRequest.Request.Item;
-					shellSection = navigationRequest.Request.Section;
-					nextActiveSection = shellSection ?? shellItem?.CurrentItem;
-					shellContent = navigationRequest.Request.Content;
-				}
-			}
-
-			// If we're replacing the whole stack and there are global routes then build the navigation stack before setting the shell section visible
-			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
-				nextActiveSection != null &&
-				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
-			{
-				modalStackPreBuilt = true;
-
-				bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-				if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping))
-				{
-					await CompleteNavigationAsync();
+				if (shellNavigationParameters.DismissalStillApplies?.Invoke() == false)
 					return;
-				}
-			}
 
-			if (shellItem != null)
-			{
-				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
-				bool navigatedToNewShellElement = false;
-
-				if (shellSection != null && shellContent != null)
+				// If we're replacing the whole stack and there are global routes then build the navigation stack before setting the shell section visible
+				if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
+					nextActiveSection != null &&
+					navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
 				{
-					ApplyQueryAttributes(shellContent, parameters, navigationRequest.Request.GlobalRoutes.Count == 0, isRelativePopping);
-					if (shellSection.CurrentItem != shellContent)
+					modalStackPreBuilt = true;
+
+					bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
+					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping,
+						shellNavigationParameters.DismissalStillApplies, shellNavigationParameters.DismissalDestinationStillApplies, shellNavigationParameters.IsBottomSheetDismissal))
+						goto UpdateNavigationState;
+
+					if (shellNavigationParameters.DismissalDestinationStillApplies?.Invoke() == false)
+						goto UpdateNavigationState;
+				}
+
+				if (shellItem != null)
+				{
+					var dismissalSelectionStillApplies = modalStackPreBuilt
+						? shellNavigationParameters.DismissalDestinationStillApplies
+						: shellNavigationParameters.DismissalStillApplies;
+
+					// Query callbacks can navigate, invalidating the selections captured by the dismissal.
+					ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
+					if (dismissalSelectionStillApplies?.Invoke() == false)
+						goto UpdateNavigationState;
+
+					bool navigatedToNewShellElement = false;
+
+					if (shellSection != null && shellContent != null)
 					{
-						shellSection.SetValueFromRenderer(ShellSection.CurrentItemProperty, shellContent);
+						ApplyQueryAttributes(shellContent, parameters, navigationRequest.Request.GlobalRoutes.Count == 0, isPopping);
+						if (dismissalSelectionStillApplies?.Invoke() == false)
+							goto UpdateNavigationState;
+
+						if (shellSection.CurrentItem != shellContent)
+						{
+							shellSection.SetValueFromRenderer(ShellSection.CurrentItemProperty, shellContent);
+							navigatedToNewShellElement = true;
+						}
+					}
+
+					if (shellSection != null)
+					{
+						ApplyQueryAttributes(shellSection, parameters, navigationRequest.Request.Content == null, false);
+						if (dismissalSelectionStillApplies?.Invoke() == false)
+							goto UpdateNavigationState;
+
+						if (shellItem.CurrentItem != shellSection)
+						{
+							shellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, shellSection);
+							navigatedToNewShellElement = true;
+						}
+					}
+
+					if (_shell.CurrentItem != shellItem)
+					{
+						_shell.SetValueFromRenderer(Shell.CurrentItemProperty, shellItem);
 						navigatedToNewShellElement = true;
 					}
-				}
 
-				if (shellSection != null)
-				{
-					ApplyQueryAttributes(shellSection, parameters, navigationRequest.Request.Content == null, false);
-					if (shellItem.CurrentItem != shellSection)
+					// Setting the current item isn't an async operation but it triggers an async
+					// navigation path. So this waits until that's finished before returning from GotoAsync
+					if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
+						await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
+
+					// If an absolute route was prefixed with ".." segments ("//../../Page2"), those
+					// segments are no longer part of the resolved request, so pop one page per ".."
+					// off the section that's being navigated away from
+					if (leadingPops > 0 &&
+						currentShellSection != null &&
+						currentShellSection != _shell.CurrentItem?.CurrentItem)
 					{
-						shellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, shellSection);
-						navigatedToNewShellElement = true;
+						var previousStack = currentShellSection.Stack.ToList();
+						for (int i = previousStack.Count - 1; i >= 1 && leadingPops > 0; i--, leadingPops--)
+							currentShellSection.Navigation.RemovePage(previousStack[i]);
+					}
+
+					if (!modalStackPreBuilt && currentShellSection?.Navigation.ModalStack.Count > 0)
+					{
+						// - navigating to new shell element so just pop everything
+						// - or route contains no global route requests
+						if (navigatedToNewShellElement || navigationRequest.Request.GlobalRoutes.Count == 0)
+						{
+							// remove all non visible pages first so the transition just smoothly goes from
+							// currently visible modal to base page
+							if (navigationRequest.Request.GlobalRoutes.Count == 0)
+							{
+								for (int i = currentShellSection.Stack.Count - 1; i >= 1; i--)
+									currentShellSection.Navigation.RemovePage(currentShellSection.Stack[i]);
+							}
+
+							if (!await currentShellSection.PopModalStackToPage(null, animate, shellNavigationParameters.DismissalStillApplies))
+								goto UpdateNavigationState;
+
+							if (shellNavigationParameters.DismissalDestinationStillApplies?.Invoke() == false)
+								goto UpdateNavigationState;
+						}
+					}
+
+					if (navigationRequest.Request.GlobalRoutes.Count > 0 && navigationRequest.StackRequest != ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
+					{
+						// TODO get rid of this hack and fix so if there's a stack the current page doesn't display
+						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
+						// (Android) doesn't flow the execution context.
+						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
+						{
+							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
+							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+						}))
+							goto UpdateNavigationState;
+					}
+					else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
+						navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
+						nextActiveSection?.Navigation?.NavigationStack?.Count > 1)
+					{
+						// TODO get rid of this hack and fix so if there's a stack the current page doesn't display
+						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
+						// (Android) doesn't flow the execution context.
+						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
+						{
+							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
+							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+						}))
+							goto UpdateNavigationState;
 					}
 				}
-
-				if (_shell.CurrentItem != shellItem)
+				else
 				{
-					_shell.SetValueFromRenderer(Shell.CurrentItemProperty, shellItem);
-					navigatedToNewShellElement = true;
+					if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping,
+						shellNavigationParameters.DismissalStillApplies, shellNavigationParameters.DismissalDestinationStillApplies, shellNavigationParameters.IsBottomSheetDismissal))
+						goto UpdateNavigationState;
 				}
 
 				// Setting the current item isn't an async operation but it triggers an async
@@ -273,79 +405,42 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 					await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
-				// If an absolute route was prefixed with ".." segments ("//../../Page2"), those
-				// segments are no longer part of the resolved request, so pop one page per ".."
-				// off the section that's being navigated away from
-				if (leadingPops > 0 &&
-					currentShellSection != null &&
-					currentShellSection != _shell.CurrentItem?.CurrentItem)
+				reachedDestination = true;
+			UpdateNavigationState:
+				// A canceled unwind can leave already-popped pages off the stack.
+				(_shell as IShellController).UpdateCurrentState(source);
+				if (!reachedDestination)
 				{
-					var previousStack = currentShellSection.Stack.ToList();
-					for (int i = previousStack.Count - 1; i >= 1 && leadingPops > 0; i--, leadingPops--)
-						currentShellSection.Navigation.RemovePage(previousStack[i]);
-				}
+					if (_accumulatedEvent is { } pending && pending.Current?.Location != _shell.CurrentState?.Location)
+						_accumulatedEvent = pending.Previous?.Location == _shell.CurrentState?.Location
+							? null
+							: new ShellNavigatedEventArgs(pending.Previous, _shell.CurrentState, source);
 
-				if (!modalStackPreBuilt && currentShellSection?.Navigation.ModalStack.Count > 0)
-				{
-					// - navigating to new shell element so just pop everything
-					// - or route contains no global route requests
-					if (navigatedToNewShellElement || navigationRequest.Request.GlobalRoutes.Count == 0)
+					// The batch suppressed Appearing while it expected to pop more pages.
+					if (_shell.CurrentPage is { } visible && visible != previouslyVisiblePage)
 					{
-						// remove all non visible pages first so the transition just smoothly goes from
-						// currently visible modal to base page
-						if (navigationRequest.Request.GlobalRoutes.Count == 0)
-						{
-							for (int i = currentShellSection.Stack.Count - 1; i >= 1; i--)
-								currentShellSection.Navigation.RemovePage(currentShellSection.Stack[i]);
-						}
+						var modals = _shell.Navigation.ModalStack;
+						if (modals.Count > 0 && modals[modals.Count - 1] != visible)
+							modals[modals.Count - 1].SendAppearing();
 
-						await currentShellSection.PopModalStackToPage(null, animate);
+						visible.SendAppearing();
 					}
 				}
 
-				if (navigationRequest.Request.GlobalRoutes.Count > 0 && navigationRequest.StackRequest != ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
-				{
-					// TODO get rid of this hack and fix so if there's a stack the current page doesn't display
-					await _shell.Dispatcher.DispatchAsync(() =>
-					{
-						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-					});
-				}
-				else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
-					navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
-					nextActiveSection?.Navigation?.NavigationStack?.Count > 1)
-				{
-					// TODO get rid of this hack and fix so if there's a stack the current page doesn't display
-					await _shell.Dispatcher.DispatchAsync(() =>
-					{
-						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-					});
-				}
+				completed = true;
 			}
-			else
+			finally
 			{
-				await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-			}
-
-			await CompleteNavigationAsync();
-
-			async Task CompleteNavigationAsync()
-			{
-				// Setting the current item can trigger async navigation.
-				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask is Task pendingNavigation)
-				{
-					await pendingNavigation;
-				}
-
-				// A canceled modal pop can leave earlier stack changes in place.
-				(_shell as IShellController).UpdateCurrentState(source);
+				// A failed navigation (e.g. the page constructor threw) must not leave the manager
+				// accumulating events, or later navigations stop raising Navigating (#30190).
 				_accumulateNavigatedEvents = false;
-
-				if (_accumulatedEvent != null)
-				{
-					HandleNavigated(_accumulatedEvent);
-				}
+				if (!completed)
+					_accumulatedEvent = null;
 			}
+
+			// this can be null in the event that no navigation actually took place!
+			if (_accumulatedEvent != null)
+				HandleNavigated(_accumulatedEvent);
 		}
 
 		ActionDisposable _waitingForWindow;
@@ -471,7 +566,7 @@ namespace Microsoft.Maui.Controls
 				//if we are pop or navigating back, we need to apply the query attributes to the ShellContent
 				if (isPopping && mergedData.Count > 0)
 				{
-					element.SetValue(ShellContent.QueryAttributesProperty, mergedData);
+					element.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, mergedData);
 				}
 
 				// Skip applying query attributes if the merged data is empty and we're popping back
@@ -487,7 +582,7 @@ namespace Microsoft.Maui.Controls
 				// Skip setting query attributes if the merged data is empty and we're popping back
 				if (mergedData.Count > 0 || !isPopping)
 				{
-					element.SetValue(ShellContent.QueryAttributesProperty, mergedData);
+					element.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, mergedData);
 				}
 			}
 			else if (element is Page)
@@ -502,7 +597,7 @@ namespace Microsoft.Maui.Controls
 				var mergedData = MergeData(element, filteredQuery, isPopping);
 				if (mergedData.Count > 0 || !isPopping)
 				{
-					element.SetValue(ShellContent.QueryAttributesProperty, mergedData);
+					element.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, mergedData);
 				}
 			}
 
@@ -513,7 +608,7 @@ namespace Microsoft.Maui.Controls
 
 				var returnValue = new ShellRouteParameters(data);
 
-				var existing = (ShellRouteParameters)shellElement.GetValue(ShellContent.QueryAttributesProperty);
+				var existing = shellElement.GetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty);
 
 				if (existing == null)
 					return data;
@@ -537,6 +632,22 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal bool ProposeTabReselection(ShellItem shellItem, ShellSection shellSection, out ShellNavigatingEventArgs proposal)
+		{
+			var previousReselection = _tabReselection;
+			_tabReselection = (shellSection, null);
+			try
+			{
+				bool accepted = ((IShellItemController)shellItem).ProposeSection(shellSection, setValue: false);
+				proposal = accepted ? _tabReselection.Proposal : null;
+				return accepted;
+			}
+			finally
+			{
+				_tabReselection = previousReselection;
+			}
+		}
+
 		// This is used for cases where the user is navigating via native UI navigation i.e. clicking on Tabs
 		// If the user defers this type of navigation we generate the equivalent GotoAsync call
 		// so when the deferral is completed the same navigation can complete
@@ -549,11 +660,24 @@ namespace Microsoft.Maui.Controls
 			bool canCancel,
 			bool isAnimated)
 		{
+			// Consume the reselection intent before invoking application code in Navigating.
+			bool isTabReselection = _tabReselection.Section is not null &&
+				source == ShellNavigationSource.ShellSectionChanged &&
+				ReferenceEquals(shellSection, _tabReselection.Section) &&
+				ReferenceEquals(shellItem, shellSection.Parent) &&
+				ReferenceEquals(shellContent, shellSection.CurrentItem) &&
+				IsSameStack(stack, shellSection.Stack);
+			if (isTabReselection)
+				_tabReselection.Section = null;
+
 			if (AccumulateNavigatedEvents)
 				return true;
 
-			var proposedState = GetNavigationState(shellItem, shellSection, shellContent, stack, shellSection.Navigation.ModalStack, isNavigateThroughTab: true);
+			var proposedState = GetNavigationState(shellItem, shellSection, shellContent,
+				isTabReselection ? null : stack, isTabReselection ? null : shellSection.Navigation.ModalStack);
 			var navArgs = ProposeNavigation(source, proposedState, canCancel, isAnimated);
+			if (isTabReselection)
+				_tabReselection.Proposal = navArgs;
 
 			if (navArgs.DeferralCount > 0)
 			{
@@ -564,7 +688,13 @@ namespace Microsoft.Maui.Controls
 						return;
 					}
 
-					Func<Task> navigationTask = () => GoToAsync(navArgs.Target, navArgs.Animate, false, navArgs);
+					Func<Task> navigationTask = () => GoToAsync(new ShellNavigationParameters
+					{
+						TargetState = navArgs.Target,
+						Animated = navArgs.Animate,
+						DeferredArgs = navArgs,
+						PopAllPagesNotSpecifiedOnTargetState = isTabReselection
+					});
 
 					await _shell
 						.FindDispatcher()
@@ -573,6 +703,22 @@ namespace Microsoft.Maui.Controls
 			}
 
 			return !navArgs.NavigationDelayedOrCancelled;
+		}
+
+		static bool IsSameStack(IReadOnlyList<Page> proposedStack, IReadOnlyList<Page> sectionStack)
+		{
+			if (ReferenceEquals(proposedStack, sectionStack))
+				return true;
+			if (proposedStack is null || proposedStack.Count != sectionStack.Count)
+				return false;
+
+			for (int i = 0; i < sectionStack.Count; i++)
+			{
+				if (!ReferenceEquals(proposedStack[i], sectionStack[i]))
+					return false;
+			}
+
+			return true;
 		}
 
 		ShellNavigatingEventArgs ProposeNavigation(
@@ -684,14 +830,19 @@ namespace Microsoft.Maui.Controls
 			ShellSection shellSection,
 			ShellContent shellContent,
 			IReadOnlyList<Page> sectionStack,
-			IReadOnlyList<Page> modalStack)
+			IReadOnlyList<Page> modalStack,
+			bool isBottomSheetDismissal = false)
 		{
 			var state = GetNavigationState(shellItem, shellSection, shellContent, sectionStack, modalStack);
 			var navStack = shellSection.Navigation.NavigationStack;
 
-			var topNavStackPage =
-				(modalStack?.Count > 0 ? modalStack[modalStack.Count - 1] : null) ??
-				(navStack?.Count > 0 ? navStack[navStack.Count - 1] : null);
+			var topModal = modalStack?.Count > 0 ? modalStack[modalStack.Count - 1] : null;
+			var topNavStackPage = topModal ?? (navStack?.Count > 0 ? navStack[navStack.Count - 1] : null);
+			if (isBottomSheetDismissal && topModal?.Navigation.NavigationStack is { Count: > 1 } modalNavigationStack)
+			{
+				// The route ends at the last pushed page, not the modal that contains it.
+				topNavStackPage = modalNavigationStack[modalNavigationStack.Count - 1];
+			}
 
 			var queryParametersTarget =
 				topNavStackPage as BindableObject ??
@@ -712,11 +863,12 @@ namespace Microsoft.Maui.Controls
 				Animated = false,
 				EnableRelativeShellRoutes = false,
 				DeferredArgs = null,
-				Parameters = routeParameters
+				Parameters = routeParameters,
+				IsBottomSheetDismissal = isBottomSheetDismissal
 			};
 		}
 
-		public static ShellNavigationState GetNavigationState(ShellItem shellItem, ShellSection shellSection, ShellContent shellContent, IReadOnlyList<Page> sectionStack, IReadOnlyList<Page> modalStack, bool isNavigateThroughTab = false)
+		public static ShellNavigationState GetNavigationState(ShellItem shellItem, ShellSection shellSection, ShellContent shellContent, IReadOnlyList<Page> sectionStack, IReadOnlyList<Page> modalStack)
 		{
 			List<string> routeStack = new List<string>();
 
@@ -767,29 +919,6 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
-
-#if IOS || MACCATALYST
-			// This fix addresses #25599 (Navigating event showing same Current and Target when
-			// re-tapping a tab on iOS). It only applies when called from the Navigating event
-			// context (ProposeNavigationOutsideGotoAsync), not when updating Shell.CurrentState.
-			// Applying it in UpdateCurrentState would cause Shell.CurrentState to be stale
-			// after a GoToAsync deep-navigation (#34662).
-			if (isNavigateThroughTab && Shell.Current?.CurrentState?.Location is not null)
-			{
-				var currentRoute = Shell.Current?.CurrentState?.Location?.ToString();
-				if (!string.IsNullOrEmpty(currentRoute))
-				{
-					var currentPaths = new List<string>(currentRoute.Split('/'));
-					// Indices 0 and 1 of both routeStack and currentPaths are dummy/empty values
-					// The first meaningful route segment is at index 2.
-					if (currentPaths.Count == routeStack.Count && currentPaths.Count > 3 && currentPaths[2] == routeStack[2])
-					{
-						// Current route is same as the new route, so remove the last elements of the routeStack
-						routeStack.RemoveRange(3, routeStack.Count - 3);
-					}
-				}
-			}
-#endif
 
 			if (routeStack.Count > 0)
 				routeStack.Insert(0, "/");

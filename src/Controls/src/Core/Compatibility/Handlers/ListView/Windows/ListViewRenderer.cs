@@ -8,7 +8,6 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
-using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
@@ -21,6 +20,7 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
+using MainThread = Microsoft.Maui.ApplicationModel.MainThread;
 using Specifics = Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific.ListView;
 using UwpScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WApp = Microsoft.UI.Xaml.Application;
@@ -151,8 +151,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			var scrollViewer = GetScrollViewer();
 			scrollViewer?.RegisterPropertyChangedCallback(ScrollViewer.VerticalOffsetProperty, (o, dp) =>
 			{
-				var args = new ScrolledEventArgs(0, _scrollViewer.VerticalOffset);
-				Element?.SendScrolled(args);
+				var element = Element;
+				if (element is null || !element.HasScrolledObservers)
+					return;
+
+				element.SendScrolled(new ScrolledEventArgs(0, _scrollViewer.VerticalOffset));
 			});
 		}
 
@@ -364,10 +367,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (List != null)
 			{
-				foreach (ViewToHandlerConverter.WrapperControl wrapperControl in FindDescendants<ViewToHandlerConverter.WrapperControl>(List))
-				{
-					wrapperControl.CleanUp();
-				}
+				CleanUpWrapperControls(List);
 
 				if (_subscribedToTapped)
 				{
@@ -403,6 +403,21 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_zoom = null;
 			}
 		}
+
+		static void CleanUpWrapperControls(DependencyObject root)
+		{
+			int count = VisualTreeHelper.GetChildrenCount(root);
+			for (var i = 0; i < count; i++)
+			{
+				DependencyObject child = VisualTreeHelper.GetChild(root, i);
+				if (child is ViewToHandlerConverter.WrapperControl wrapperControl)
+					wrapperControl.CleanUp();
+
+				// Cleanup can change the child's subtree, so read its children only afterward.
+				CleanUpWrapperControls(child);
+			}
+		}
+
 		static IEnumerable<T> FindDescendants<T>(DependencyObject dobj) where T : DependencyObject
 		{
 			int count = VisualTreeHelper.GetChildrenCount(dobj);

@@ -21,7 +21,8 @@ namespace Microsoft.Maui.Controls
 			_layoutManager is StackLayoutManager { LastArrangedUsesStandardSlots: true };
 
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
-		public static readonly BindableProperty OrientationProperty = BindableProperty.Create(nameof(Orientation), typeof(StackOrientation), typeof(StackLayout), StackOrientation.Vertical,
+		[BindableProperty<StackOrientation>]
+		public static readonly BindableProperty OrientationProperty = BindableProperty<StackOrientation>.CreateCompatible(nameof(Orientation), typeof(StackLayout), StackOrientation.Vertical,
 			propertyChanged: OrientationChanged);
 
 		/// <summary>
@@ -30,11 +31,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public StackOrientation Orientation
 		{
-			get { return (StackOrientation)GetValue(OrientationProperty); }
-			set { SetValue(OrientationProperty, value); }
+			get { return GetValue((BindableProperty<StackOrientation>)OrientationProperty); }
+			set { SetValue((BindableProperty<StackOrientation>)OrientationProperty, value); }
 		}
 
-		static void OrientationChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OrientationChanged(BindableObject bindable, StackOrientation oldValue, StackOrientation newValue)
 		{
 			var layout = (StackLayout)bindable;
 			layout.InvalidateMeasure();

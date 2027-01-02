@@ -303,112 +303,72 @@ namespace UITest.Appium
 			{
 				var appId = _app.GetAppId();
 				var testDevice = _app.GetTestDevice();
+				var udid = testDevice == TestDevice.iOS
+					? _app.Config.GetProperty<string>("Udid")
+					: null;
 
-				if (testDevice == TestDevice.iOS)
-				{
-					var udid = _app.Config.GetProperty<string>("Udid");
-					if (!string.IsNullOrEmpty(udid))
-					{
-						Debug.WriteLine($">>>>> ForceCloseApp: xcrun simctl terminate {udid} {appId}");
-						return _runTermination(new ProcessStartInfo
-						{
-							FileName = "xcrun",
-							ArgumentList = { "simctl", "terminate", udid, appId },
-							RedirectStandardOutput = true,
-							RedirectStandardError = true,
-							UseShellExecute = false,
-						});
-					}
-					else
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: iOS UDID not available, cannot force-terminate via simctl");
-					}
-				}
-				else if (testDevice == TestDevice.Android)
-				{
-					Debug.WriteLine($">>>>> ForceCloseApp: adb shell am force-stop {appId}");
-					var startInfo = CreateAdbStartInfo();
-					foreach (var argument in new[] { "shell", "am", "force-stop", appId })
-						startInfo.ArgumentList.Add(argument);
-					return _runTermination(startInfo);
-				}
-				else if (testDevice == TestDevice.Mac)
-				{
-					// Use pkill -9 instead of osascript "tell app to quit" because a hung app
-					// won't process the cooperative Apple Event from osascript.
-					Debug.WriteLine($">>>>> ForceCloseApp: macOS force-kill for {appId}");
-					return _runTermination(new ProcessStartInfo
-					{
-						FileName = "pkill",
-						ArgumentList = { "-9", "-f", appId },
-						RedirectStandardOutput = true,
-						RedirectStandardError = true,
-						UseShellExecute = false,
-					});
-				}
-				else if (testDevice == TestDevice.Windows)
-				{
-					var appPath = _app.Config.GetProperty<string>("AppPath");
-					var imageName = appPath?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true
-						? Path.GetFileName(appPath.Replace('\\', '/'))
-						: $"{appId}.exe";
-					Debug.WriteLine($">>>>> ForceCloseApp: Windows taskkill for {imageName}");
-					var result = _runTermination(new ProcessStartInfo
-					{
-						FileName = "taskkill",
-						ArgumentList = { "/F", "/IM", imageName },
-						RedirectStandardOutput = true,
-						RedirectStandardError = true,
-						UseShellExecute = false,
-					});
-					// taskkill also fails when the process has already exited.
-					return result.Result != CommandResponseResult.Success && _isWindowsImageAbsent(imageName)
-						? CommandResponse.SuccessEmptyResponse
-						: result;
-				}
+				return ForceClose(testDevice, appId, udid, AppiumProcessRunner.Run);
 			}
 			catch (Exception ex)
 			{
-				Debug.WriteLine($">>>>> ForceCloseApp failed: {ex.Message}");
+				Debug.WriteLine($">>>>> ForceCloseApp failed: {ex.GetType().Name}");
 			}
 
 			return CommandResponse.FailedEmptyResponse;
 		}
 
-		static bool IsWindowsImageAbsent(string imageName)
+		internal static CommandResponse ForceClose(TestDevice testDevice, string appId, string? udid,
+			Func<AppiumProcessCommand, AppiumProcessResult> runProcess)
 		{
-			if (!OperatingSystem.IsWindows())
-				return false;
+			AppiumProcessCommand command;
+			var timeout = TimeSpan.FromSeconds(10);
 
-			var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(imageName));
-			foreach (var process in processes)
-				process.Dispose();
-
-			return processes.Length == 0;
-		}
-
-		static CommandResponse RunTermination(ProcessStartInfo startInfo)
-		{
-			using var process = Process.Start(startInfo);
-			if (process is null)
-				return CommandResponse.FailedEmptyResponse;
-
-			process.OutputDataReceived += static (_, _) => { };
-			process.ErrorDataReceived += static (_, _) => { };
-			process.BeginOutputReadLine();
-			process.BeginErrorReadLine();
-			if (!process.WaitForExit(10000))
+			switch (testDevice)
 			{
-				try
-				{ process.Kill(); }
-				catch { }
-				Debug.WriteLine($"Termination command timed out: {startInfo.FileName}");
-				return CommandResponse.FailedEmptyResponse;
+				case TestDevice.iOS when !string.IsNullOrWhiteSpace(udid):
+					command = new AppiumProcessCommand(
+						"xcrun",
+						["simctl", "terminate", udid, appId],
+						timeout,
+						"xcrun simctl terminate");
+					break;
+				case TestDevice.iOS:
+					Debug.WriteLine(">>>>> ForceCloseApp: iOS UDID not available, cannot force-terminate via simctl");
+					return CommandResponse.FailedEmptyResponse;
+				case TestDevice.Android:
+					command = new AppiumProcessCommand(
+						"adb",
+						["shell", "am", "force-stop", appId],
+						timeout,
+						"adb shell am force-stop");
+					break;
+				case TestDevice.Mac:
+					// A hung app will not process the cooperative Apple Event sent by osascript.
+					command = new AppiumProcessCommand(
+						"pkill",
+						["-9", "-f", appId],
+						timeout,
+						"pkill");
+					break;
+				case TestDevice.Windows:
+					command = new AppiumProcessCommand(
+						"taskkill",
+						["/F", "/IM", $"{appId}.exe"],
+						timeout,
+						"taskkill");
+					break;
+				default:
+					Debug.WriteLine($">>>>> ForceCloseApp: unsupported test device {testDevice}");
+					return CommandResponse.FailedEmptyResponse;
 			}
 
-			if (process.ExitCode != 0)
-				Debug.WriteLine($"Termination command failed: {startInfo.FileName}, exit code {process.ExitCode}");
-			return process.ExitCode == 0 ? CommandResponse.SuccessEmptyResponse : CommandResponse.FailedEmptyResponse;
+			Debug.WriteLine($">>>>> ForceCloseApp: {command.Description}");
+			var result = runProcess(command);
+			if (result.Succeeded)
+				return CommandResponse.SuccessEmptyResponse;
+
+			LogProcessFailure(command.Description, result);
+			return CommandResponse.FailedEmptyResponse;
 		}
 
 		/// <summary>
@@ -508,32 +468,24 @@ namespace UITest.Appium
 		{
 			try
 			{
-				var psi = CreateAdbStartInfo();
-				foreach (var a in args)
-					psi.ArgumentList.Add(a);
-
-				using var process = Process.Start(psi);
-				if (process is not null)
-				{
-					// Drain stdout/stderr so a chatty command (e.g. `adb shell monkey`) can't fill
-					// the pipe buffer and deadlock WaitForExit. The output is unused, so discard it.
-					process.OutputDataReceived += static (_, _) => { };
-					process.ErrorDataReceived += static (_, _) => { };
-					process.BeginOutputReadLine();
-					process.BeginErrorReadLine();
-					if (!process.WaitForExit(15000))
-					{
-						Debug.WriteLine($">>>>> RunAdb timed out: adb {string.Join(' ', args)}");
-						try
-						{ process.Kill(); }
-						catch { /* best effort */ }
-					}
-				}
+				var command = new AppiumProcessCommand(
+					"adb",
+					args,
+					TimeSpan.FromSeconds(15),
+					"RunAdb");
+				var result = AppiumProcessRunner.Run(command);
+				if (!result.Succeeded)
+					LogProcessFailure(command.Description, result);
 			}
 			catch (Exception ex)
 			{
-				Debug.WriteLine($">>>>> RunAdb failed (adb {string.Join(' ', args)}): {ex.Message}");
+				Debug.WriteLine($">>>>> RunAdb failed: {ex.GetType().Name}");
 			}
+		}
+
+		static void LogProcessFailure(string command, AppiumProcessResult result)
+		{
+			Debug.WriteLine($">>>>> {command} failed: {result.DescribeFailure()}");
 		}
 
 		CommandResponse Back(IDictionary<string, object> parameters)

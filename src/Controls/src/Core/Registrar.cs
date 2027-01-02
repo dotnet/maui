@@ -311,10 +311,12 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal static Dictionary<string, EffectType> Effects { get; } = new(StringComparer.Ordinal);
 
-		internal static Dictionary<string, IList<StylePropertyAttribute>> StyleProperties => LazyStyleProperties.Value;
+		internal static Dictionary<string, IList<StylePropertyAttribute>> StyleProperties
+			=> RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled ? LazyEnhancedStyleProperties.Value : LazyStyleProperties.Value;
 
 		static bool DisableCSS = false;
-		static readonly Lazy<Dictionary<string, IList<StylePropertyAttribute>>> LazyStyleProperties = new Lazy<Dictionary<string, IList<StylePropertyAttribute>>>(LoadStyleSheets);
+		static readonly Lazy<Dictionary<string, IList<StylePropertyAttribute>>> LazyStyleProperties = new Lazy<Dictionary<string, IList<StylePropertyAttribute>>>(() => LoadStyleSheets(enhanced: false));
+		static readonly Lazy<Dictionary<string, IList<StylePropertyAttribute>>> LazyEnhancedStyleProperties = new Lazy<Dictionary<string, IList<StylePropertyAttribute>>>(() => LoadStyleSheets(enhanced: true));
 
 		/// <summary>Gets or sets additional assemblies to scan for registrations.</summary>
 		public static IEnumerable<Assembly> ExtraAssemblies { get; set; }
@@ -356,7 +358,7 @@ namespace Microsoft.Maui.Controls.Internals
 				DisableCSS = true;
 		}
 
-		static Dictionary<string, IList<StylePropertyAttribute>> LoadStyleSheets()
+		static Dictionary<string, IList<StylePropertyAttribute>> LoadStyleSheets(bool enhanced)
 		{
 			var properties = new Dictionary<string, IList<StylePropertyAttribute>>(StringComparer.Ordinal);
 
@@ -468,6 +470,9 @@ namespace Microsoft.Maui.Controls.Internals
 				new StylePropertyAttribute("-maui-shell-unselected", typeof(Element), nameof(Shell.UnselectedColorProperty)) { PropertyOwnerType = typeof(Shell) },
 			];
 
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled && enhanced)
+				styleAttributes = [.. styleAttributes, .. EnhancedStyleAttributes()];
+
 			foreach (var attribute in styleAttributes)
 			{
 				if (properties.TryGetValue(attribute.CssPropertyName, out var attrList))
@@ -477,6 +482,35 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 			return properties;
 		}
+
+		// Properties that only enhanced CSS (MauiEnhancedCssEnabled) supports. With the default CSS support, they are ignored as before.
+		static StylePropertyAttribute[] EnhancedStyleAttributes() => [
+			new StylePropertyAttribute("max-height", typeof(VisualElement), nameof(VisualElement.MaximumHeightRequestProperty)),
+			new StylePropertyAttribute("max-width", typeof(VisualElement), nameof(VisualElement.MaximumWidthRequestProperty)),
+			new StylePropertyAttribute("rotate", typeof(VisualElement), nameof(VisualElement.RotationProperty)),
+			new StylePropertyAttribute("-maui-rotate-x", typeof(VisualElement), nameof(VisualElement.RotationXProperty)),
+			new StylePropertyAttribute("-maui-rotate-y", typeof(VisualElement), nameof(VisualElement.RotationYProperty)),
+			new StylePropertyAttribute("scale", typeof(VisualElement), nameof(VisualElement.ScaleProperty)),
+			new StylePropertyAttribute("-maui-scale-x", typeof(VisualElement), nameof(VisualElement.ScaleXProperty)),
+			new StylePropertyAttribute("-maui-scale-y", typeof(VisualElement), nameof(VisualElement.ScaleYProperty)),
+			new StylePropertyAttribute("-maui-anchor-x", typeof(VisualElement), nameof(VisualElement.AnchorXProperty)),
+			new StylePropertyAttribute("-maui-anchor-y", typeof(VisualElement), nameof(VisualElement.AnchorYProperty)),
+			new StylePropertyAttribute("z-index", typeof(VisualElement), nameof(VisualElement.ZIndexProperty)),
+			new StylePropertyAttribute("-maui-input-transparent", typeof(VisualElement), nameof(VisualElement.InputTransparentProperty)),
+			new StylePropertyAttribute("font-weight", typeof(IFontElement), nameof(FontElement.FontAttributesProperty)) { Inherited = true },
+			new StylePropertyAttribute("-maui-font-auto-scaling", typeof(IFontElement), nameof(FontElement.FontAutoScalingEnabledProperty)) { Inherited = true },
+			new StylePropertyAttribute("overflow-wrap", typeof(Label), nameof(Label.LineBreakModeProperty)),
+			new StylePropertyAttribute("-maui-max-lines", typeof(Label), nameof(Label.MaxLinesProperty)),
+			new StylePropertyAttribute("-maui-is-read-only", typeof(InputView), nameof(InputView.IsReadOnlyProperty)),
+			new StylePropertyAttribute("stroke-dasharray", typeof(Border), nameof(Border.StrokeDashArrayProperty)),
+			new StylePropertyAttribute("stroke-dashoffset", typeof(Border), nameof(Border.StrokeDashOffsetProperty)),
+			new StylePropertyAttribute("stroke-linecap", typeof(Border), nameof(Border.StrokeLineCapProperty)),
+			new StylePropertyAttribute("stroke-linejoin", typeof(Border), nameof(Border.StrokeLineJoinProperty)),
+			new StylePropertyAttribute("stroke-miterlimit", typeof(Border), nameof(Border.StrokeMiterLimitProperty)),
+			new StylePropertyAttribute("-maui-aspect", typeof(Image), nameof(Image.AspectProperty)),
+			new StylePropertyAttribute("-maui-is-running", typeof(ActivityIndicator), nameof(ActivityIndicator.IsRunningProperty)),
+			new StylePropertyAttribute("gap", typeof(StackBase), nameof(StackBase.SpacingProperty)),
+		];
 
 		internal static void RegisterEffects(Assembly[] assemblies)
 		{

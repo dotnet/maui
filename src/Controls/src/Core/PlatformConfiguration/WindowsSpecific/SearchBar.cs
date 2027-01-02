@@ -12,15 +12,16 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class SearchBar
 	{
 		/// <summary>Bindable property for <see cref="IsSpellCheckEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsSpellCheckEnabledProperty =
-			BindableProperty.Create("IsSpellCheckEnabled ", typeof(bool), typeof(SearchBar), false);
+			BindableProperty<bool>.CreateCompatible("IsSpellCheckEnabled ", typeof(SearchBar), false);
 
 		/// <summary>Sets whether spell checking is enabled for the search bar on Windows.</summary>
 		/// <param name="element">The element to configure.</param>
 		/// <param name="value"><see langword="true"/> to enable spell checking.</param>
 		public static void SetIsSpellCheckEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsSpellCheckEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsSpellCheckEnabledProperty, value);
 		}
 
 		/// <summary>Gets whether spell checking is enabled for the search bar on Windows.</summary>
@@ -28,7 +29,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns><see langword="true"/> if spell checking is enabled.</returns>
 		public static bool GetIsSpellCheckEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsSpellCheckEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsSpellCheckEnabledProperty);
 		}
 
 		/// <summary>Gets whether spell checking is enabled for the search bar on Windows.</summary>

@@ -1,0 +1,15 @@
+@media (min-width: 768px) {
+    :root { --c: blue; }
+}
+
+.media { color: var(--c); }
+
+.chain { font-size: calc(1rem + 2px + 3px); }
+.precedence { font-size: calc(1rem + 2px * 3); }
+.grouping { font-size: calc((1rem + 2px) * 3); }
+.calc-depth-32 { font-size: 12; font-size: calc(((((((((((((((((((((((((((((((((24px))))))))))))))))))))))))))))))))); }
+.calc-depth-33 { font-size: 12; font-size: calc((((((((((((((((((((((((((((((((((24px)))))))))))))))))))))))))))))))))); }
+
+:root { --space: calc(1rem + 4px); }
+.nested { padding: calc(var(--space) / 2); }
+.unit-like-placeholder { -maui-placeholder: 20px; }

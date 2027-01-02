@@ -26,17 +26,18 @@ namespace Microsoft.Maui
 				if (stream == null)
 					throw new InvalidOperationException("Unable to load image stream.");
 
-				// WinRT requires random access; buffer only streams that cannot seek.
-				using var buffer = stream.CanSeek ? null : new MemoryStream();
-				if (buffer is not null)
+				var seekableStream = await stream.EnsureSeekableAsync(cancellationToken);
+				var image = new BitmapImage();
+				try
 				{
-					// Async reads can still decompress inline, so keep the copy off the UI thread.
-					await Task.Run(() => stream.CopyToAsync(buffer, cancellationToken), cancellationToken);
-					cancellationToken.ThrowIfCancellationRequested();
-					buffer.Position = 0;
+					using var ras = seekableStream.AsRandomAccessStream();
+					await image.SetSourceAsync(ras);
 				}
-
-				var image = await ImageSourceExtensions.DecodeBitmapImageAsync(buffer ?? stream, cancellationToken);
+				finally
+				{
+					if (!ReferenceEquals(stream, seekableStream))
+						seekableStream.Dispose();
+				}
 
 				var result = new ImageSourceServiceResult(image);
 

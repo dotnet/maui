@@ -82,22 +82,6 @@ namespace Microsoft.Maui.DeviceTests
 				await handler.PlatformView.AssertContainsColor(color, handler.MauiContext);
 			});
 		}
-
-		[Fact("No issues using Page IsBusy property")]
-		public async Task UsingIsBusyNoCrash()
-		{
-			var page = new ContentPage();
-#pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
-			page.IsBusy = true;
-#pragma warning restore CS0618 // Type or member is obsolete
-
-			await CreateHandlerAndAddToWindow<PageHandler>(page, (handler) =>
-			{
-				// Validate that no exceptions are thrown
-				((IElementHandler)handler).DisconnectHandler();
-				return Task.CompletedTask;
-			});
-		}
 	}
 }
 #endif

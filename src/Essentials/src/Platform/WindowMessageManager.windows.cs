@@ -85,8 +85,18 @@ namespace Microsoft.Maui.ApplicationModel
 			{
 				// A subscriber can detach the manager while handling this message.
 				var oldWndProc = manager._oldWndProc;
-				return manager.DispatchWindowMessage(hWnd, uMsg, wParam, lParam)
-					?? PlatformMethods.CallWindowProc(oldWndProc, hWnd, uMsg, wParam, lParam);
+				var evt = manager.WindowMessageInternal;
+				if (evt is not null)
+				{
+					var args = new WindowMessageEventArgs(hWnd, uMsg, wParam, lParam);
+
+					evt.Invoke(manager, args);
+
+					if (args.Handled)
+						return args.Result;
+				}
+
+				return PlatformMethods.CallWindowProc(oldWndProc, hWnd, uMsg, wParam, lParam);
 			}
 
 			// this technically should never happen

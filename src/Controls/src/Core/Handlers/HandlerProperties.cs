@@ -4,20 +4,20 @@ namespace Microsoft.Maui.Controls
 {
 	public static class HandlerProperties
 	{
-		public static readonly BindableProperty DisconnectPolicyProperty = BindableProperty.CreateAttached(
+		[BindableProperty<HandlerDisconnectPolicy>]
+		public static readonly BindableProperty DisconnectPolicyProperty = BindableProperty<HandlerDisconnectPolicy>.CreateCompatible(
 			"DisconnectPolicy",
-			typeof(HandlerDisconnectPolicy),
 			typeof(HandlerProperties),
 			HandlerDisconnectPolicy.Automatic);
 
 		public static void SetDisconnectPolicy(BindableObject target, HandlerDisconnectPolicy value)
 		{
-			target.SetValue(DisconnectPolicyProperty, value);
+			target.SetValue((BindableProperty<HandlerDisconnectPolicy>)DisconnectPolicyProperty, value);
 		}
 
 		public static HandlerDisconnectPolicy GetDisconnectPolicy(BindableObject target)
 		{
-			return (HandlerDisconnectPolicy)target.GetValue(DisconnectPolicyProperty);
+			return target.GetValue((BindableProperty<HandlerDisconnectPolicy>)DisconnectPolicyProperty);
 		}
 	}
 }

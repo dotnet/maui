@@ -48,27 +48,24 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMinimum(this Slider mSlider, ISlider slider)
 		{
-			UpdateRange(mSlider, slider);
+			mSlider.ValueFrom = SliderSteps.TryCreate(slider, out _) ? 0f : (float)slider.Minimum;
 		}
 
 		public static void UpdateMaximum(this SeekBar seekBar, ISlider slider) => UpdateValue(seekBar, slider);
 
 		public static void UpdateMaximum(this Slider mSlider, ISlider slider)
 		{
-			UpdateRange(mSlider, slider);
-		}
-
-		static void UpdateRange(Slider mSlider, ISlider slider)
-		{
-			// Material validates the bounds during layout and requires a strictly positive range.
-			var minimum = (float)slider.Minimum;
-			mSlider.ValueFrom = minimum;
-			mSlider.ValueTo = MathF.Max((float)slider.Maximum, MathF.BitIncrement(minimum));
-			mSlider.UpdateValue(slider);
+			mSlider.ValueTo = SliderSteps.TryCreate(slider, out _) ? 1f : (float)slider.Maximum;
 		}
 
 		public static void UpdateValue(this SeekBar seekBar, ISlider slider)
 		{
+			if (SliderSteps.TryCreate(slider, out var steps))
+			{
+				seekBar.Progress = (int)System.Math.Round(steps.Position(slider.Value) * PlatformMaxValue);
+				return;
+			}
+
 			var min = slider.Minimum;
 			var max = slider.Maximum;
 			var value = slider.Value;
@@ -78,7 +75,7 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateValue(this Slider mSlider, ISlider slider)
 		{
-			var value = slider.Maximum <= slider.Minimum ? (float)slider.Minimum : (float)slider.Value;
+			float value = SliderSteps.TryCreate(slider, out var steps) ? (float)steps.Position(slider.Value) : (float)slider.Value;
 			if (value != mSlider.Value)
 			{
 				mSlider.Value = value;
@@ -155,7 +152,7 @@ namespace Microsoft.Maui.Platform
 			{
 				var provider = slider.Handler.GetRequiredService<IImageSourceServiceProvider>();
 				mSlider.UpdateThumbImageSourceAsync(slider, provider)
-					.FireAndForget();
+					.FireAndForget(slider.Handler);
 			}
 			else if (slider.ThumbColor is not null)
 			{

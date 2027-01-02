@@ -9,6 +9,8 @@ using Android.Text;
 using Android.Views;
 using Android.Widget;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
@@ -23,25 +25,242 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class LabelTests
 	{
 		[Theory]
-		[InlineData(null)]
-		[InlineData(0.5)]
-		[InlineData(0.0)]
-		public Task SingleStopGradientBackgroundRendersUniformly(double? radialRadius) =>
-			InvokeOnMainThreadAsync(() =>
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WrappingTextChangeInvalidatesLegacyLayoutMeasure(bool subscribe)
+		{
+			await InvokeOnMainThreadAsync(() =>
 			{
-				var stops = new GradientStopCollection { new GradientStop(Colors.Red, 0.4f) };
-				var label = new Label { Background = radialRadius is double radius ? new RadialGradientBrush(stops, radius) : new LinearGradientBrush(stops) };
+				var label = new Label
+				{
+					Text = "Short",
+					WidthRequest = 100,
+					LineBreakMode = LineBreakMode.WordWrap
+				};
+				var layout = new LegacyLabelLayout();
+				layout.Children.Add(label);
 				var handler = CreateHandler<LabelHandler>(label);
-				var drawable = Assert.IsType<MauiDrawable>(handler.PlatformView.Background);
-				drawable.SetBounds(0, 0, 40, 40);
+				if (RuntimeFeature.IsAppCompatLabelEnabled)
+					Assert.IsType<MauiTextView>(handler.PlatformView);
+				else
+					Assert.IsType<MauiFrameworkTextView>(handler.PlatformView);
+				Assert.NotEqual(0, (int)(label.Constraint & LayoutConstraint.HorizontallyFixed));
 
-				using var bitmap = ABitmap.CreateBitmap(40, 40, ABitmap.Config.Argb8888!);
-				using var canvas = new ACanvas(bitmap);
-				drawable.Draw(canvas);
+#pragma warning disable CS0618 // Exercise the measure cache used by compatibility layouts.
+				var before = layout.Measure(100, double.PositiveInfinity, MeasureFlags.None);
+				Assert.True(before.Request.Height > 0);
+				Assert.Equal(before, layout.Measure(100, double.PositiveInfinity, MeasureFlags.None));
+				Assert.Equal(1, layout.MeasureCount);
 
-				Assert.Equal(AColor.Red.ToArgb(), bitmap.GetPixel(10, 10));
-				Assert.Equal(AColor.Red.ToArgb(), bitmap.GetPixel(30, 30));
+				var invalidated = false;
+				if (subscribe)
+				{
+					label.MeasureInvalidated += OnMeasureInvalidated;
+				}
+				try
+				{
+					label.Text = string.Join(" ", Enumerable.Repeat("Long wrapping text", 20));
+					var after = layout.Measure(100, double.PositiveInfinity, MeasureFlags.None);
+
+					if (subscribe)
+					{
+						Assert.True(invalidated, "Text growth must raise managed measure invalidation.");
+					}
+					Assert.Equal(2, layout.MeasureCount);
+					Assert.True(after.Request.Height > before.Request.Height);
+				}
+				finally
+				{
+					label.MeasureInvalidated -= OnMeasureInvalidated;
+				}
+#pragma warning restore CS0618
+
+				void OnMeasureInvalidated(object sender, EventArgs args) => invalidated = true;
 			});
+		}
+
+		[Fact]
+		public async Task SpanRegionIsCalculatedWhenGestureIsAddedAfterLayout()
+		{
+			SetupBuilder();
+
+			var tapped = new Span { Text = "Tap here" };
+			var label = new Label
+			{
+				WidthRequest = 200,
+				FormattedText = new FormattedString { Spans = { new Span { Text = "Text " }, tapped } },
+			};
+			var layout = new VerticalStackLayout { label };
+
+			await AttachAndRun(layout, async (handler) =>
+			{
+				await AssertHelpers.AssertEventually(() => label.Width > 0);
+				Assert.Equal(default, ((ISpatialElement)tapped).Region);
+
+				tapped.GestureRecognizers.Add(new TapGestureRecognizer());
+
+				await AssertHelpers.AssertEventually(() => !((ISpatialElement)tapped).Region.Equals(default(Region)));
+
+				// A new span with a gesture recognizer is laid out with the new text
+				var added = new Span { Text = " more", GestureRecognizers = { new TapGestureRecognizer() } };
+				tapped.GestureRecognizers.Clear();
+				label.FormattedText.Spans.Add(added);
+
+				await AssertHelpers.AssertEventually(() => !((ISpatialElement)added).Region.Equals(default(Region)));
+			});
+		}
+
+		[Fact]
+		public async Task SpanRegionIsClearedWhenSpanTextBecomesEmpty()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var tappable = new Span { Text = "link", GestureRecognizers = { new TapGestureRecognizer() } };
+				var label = new Label
+				{
+					TextTransform = TextTransform.Uppercase,
+					FormattedText = new FormattedString { Spans = { new Span { Text = "Prefix \U0001F4A1 " }, tappable } },
+				};
+				var textView = CreateHandler<LabelHandler>(label).PlatformView;
+
+				LayoutText();
+				var linkOffset = textView.Text!.IndexOf("LINK", StringComparison.Ordinal);
+				Assert.True(linkOffset >= 0);
+				var layout = textView.Layout!;
+				var point = new Point(layout.GetPrimaryHorizontal(linkOffset + 2), (layout.GetLineTop(0) + layout.GetLineTop(1)) / 2.0);
+				Assert.True(((ISpatialElement)tappable).Region.Deflate().Contains(point));
+
+				tappable.Text = string.Empty;
+				LayoutText();
+				Assert.DoesNotContain(tappable, label.GetChildElements(point));
+
+				void LayoutText()
+				{
+					const int width = 400;
+					textView.RequestLayout();
+					textView.Measure(global::Android.Views.View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+						global::Android.Views.View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+					textView.Layout(0, 0, width, textView.MeasuredHeight);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task NativeLayoutTextGuardPreservesExternalMeasureSubscribers()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new MeasureTrackingLabel { WidthRequest = 100, Text = "Short" };
+				var layout = new VerticalStackLayout { Children = { label } };
+				CreateHandler<LabelHandler>(label);
+
+				label.MeasureInvalidationCount = 0;
+				label.Text = "Longer text";
+				Assert.Equal(0, label.MeasureInvalidationCount);
+
+				var invalidated = false;
+				label.MeasureInvalidated += OnMeasureInvalidated;
+				try
+				{
+					label.Text = "Even longer wrapping text";
+					Assert.True(invalidated);
+					Assert.True(label.MeasureInvalidationCount > 0);
+				}
+				finally
+				{
+					label.MeasureInvalidated -= OnMeasureInvalidated;
+				}
+
+				label.MeasureInvalidationCount = 0;
+				label.Text = "Short again";
+				Assert.Equal(0, label.MeasureInvalidationCount);
+
+				void OnMeasureInvalidated(object sender, EventArgs args) => invalidated = true;
+			});
+		}
+
+		[Fact]
+		public async Task CollectionViewLabelTextGuardSurvivesRecycling()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var itemsView = new CollectionView { WidthRequest = 100 };
+				var handler = CreateHandler<CollectionViewHandler>(itemsView);
+				using var content = new ItemContentView(handler.PlatformView.Context);
+				using var holder = new TemplatedItemViewHolder(content,
+					new DataTemplate(() => new MeasureTrackingLabel { Text = "Short" }));
+				holder.Bind("First", itemsView);
+				var label = Assert.IsType<MeasureTrackingLabel>(holder.View);
+				try
+				{
+					Assert.True(content.CanSkipMeasureInvalidation(label));
+					Assert.NotEqual(0, (int)(label.Constraint & LayoutConstraint.HorizontallyFixed));
+					label.MeasureInvalidationCount = 0;
+					label.Text = "Longer text";
+					Assert.Equal(0, label.MeasureInvalidationCount);
+
+					var invalidated = false;
+					label.MeasureInvalidated += OnMeasureInvalidated;
+					try
+					{
+						Assert.False(content.CanSkipMeasureInvalidation(label));
+						label.Text = "Even longer text";
+						Assert.True(invalidated);
+					}
+					finally
+					{
+						label.MeasureInvalidated -= OnMeasureInvalidated;
+					}
+
+					holder.Recycle(itemsView);
+					Assert.False(label.IsSet(StructuredItemsView.IsItemTemplateRootProperty));
+					Assert.Equal(LayoutConstraint.None, label.ComputedConstraint);
+					holder.Bind("Second", itemsView);
+					Assert.Same(label, holder.View);
+					Assert.True(label.GetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty));
+					Assert.NotEqual(0, (int)(label.Constraint & LayoutConstraint.HorizontallyFixed));
+					label.MeasureInvalidationCount = 0;
+					label.Text = "Short again";
+					Assert.Equal(0, label.MeasureInvalidationCount);
+
+					void OnMeasureInvalidated(object sender, EventArgs args) => invalidated = true;
+				}
+				finally
+				{
+					holder.Recycle(itemsView);
+					content.Recycle();
+				}
+			});
+		}
+
+		class MeasureTrackingLabel : Label
+		{
+			public int MeasureInvalidationCount { get; set; }
+
+			internal override void InvalidateMeasureInternal(InvalidationTrigger trigger)
+			{
+				MeasureInvalidationCount++;
+				base.InvalidateMeasureInternal(trigger);
+			}
+		}
+
+#pragma warning disable CS0618, CS0672 // Deliberately exercise the legacy layout measure contract.
+		class LegacyLabelLayout : Controls.Compatibility.Layout<Controls.View>
+		{
+			public int MeasureCount { get; private set; }
+
+			protected override SizeRequest OnMeasure(double widthConstraint, double heightConstraint)
+			{
+				MeasureCount++;
+				return Children[0].Measure(widthConstraint, heightConstraint, MeasureFlags.None);
+			}
+
+			protected override void LayoutChildren(double x, double y, double width, double height)
+			{
+			}
+		}
+#pragma warning restore CS0618, CS0672
 
 		[Fact(DisplayName = "Html Text Initializes Correctly")]
 		public async Task HtmlTextInitializesCorrectly()

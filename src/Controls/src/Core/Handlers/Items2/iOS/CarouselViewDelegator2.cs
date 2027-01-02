@@ -47,10 +47,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override void DecelerationEnded(UIScrollView scrollView)
 		{
 			ViewController?.UpdateIsScrolling(false);
+			EndUserScroll();
 		}
 
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
+			BeginUserScroll();
 			ViewController?.DraggingStarted(scrollView);
 
 			var contentInset = scrollView.AdjustedContentInset;
@@ -64,6 +66,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			PreviousVerticalOffset = 0;
 
 			ViewController?.DraggingEnded(scrollView, willDecelerate);
+			EndDragging(willDecelerate);
 		}
 
 		// A horizontal carousel scrolls inside its section's orthogonal scroll view, so UIKit never

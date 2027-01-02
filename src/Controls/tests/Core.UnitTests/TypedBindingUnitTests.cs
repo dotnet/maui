@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public TypedBindingUnitTests()
 		{
 			_enableDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			ApplicationExtensions.CreateAndSetMockApplication();
 		}
 
@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			if (disposing)
 			{
-				RuntimeFeature.EnableMauiDiagnostics = _enableDiagnosticsInitialState;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", _enableDiagnosticsInitialState);
 				Application.ClearCurrent();
 			}
 
@@ -1258,7 +1258,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var bindingItem1 = new TypedBinding<Tuple<string, string>, string>(s => (s.Item1, true), null, null);
 			var bindingSelf = new TypedBinding<string, string>(s => (s, true), null, null);
 
-			label.SetBinding(Label.TextProperty, bindingItem1);
+			label.SetBinding(Label.TextProperty, bindingSelf);
 			label.SetBinding(BindableObject.BindingContextProperty, bindingItem1);
 			view.BindingContext = new Tuple<string, string>("Foo", "Bar");
 
@@ -1483,7 +1483,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public async Task BindingDoesNotStayAliveForDeadTarget()
 		{
 			var viewModel = new TestViewModel();
-			WeakReference bindingRef = null, buttonRef = null, proxyRef = null;
+			WeakReference bindingRef = null, buttonRef = null, subscriptionsRef = null;
 
 			int i = 0;
 			Action create = null;
@@ -1505,15 +1505,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				bindingRef = new WeakReference(binding);
 				buttonRef = new WeakReference(button);
 
-				// Access private members:
-				// WeakPropertyChangedProxy proxy = binding._handlers[0].Listener;
 				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-				var handlers = binding.GetType().GetField("_handlers", flags).GetValue(binding) as object[];
-				Assert.NotNull(handlers);
-				var handler = handlers[0];
-				var proxy = handler.GetType().GetProperty("Listener").GetValue(handler);
-				Assert.NotNull(proxy);
-				proxyRef = new WeakReference(proxy);
+				var subscriptions = typeof(TypedBindingBase).GetField("_subscriptions", flags).GetValue(binding);
+				Assert.NotNull(subscriptions);
+				subscriptionsRef = new WeakReference(subscriptions);
 			};
 
 			create();
@@ -1524,8 +1519,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(await bindingRef.WaitForCollect(), "Binding should not be alive!");
 			Assert.False(await buttonRef.WaitForCollect(), "Button should not be alive!");
 
-			// WeakPropertyChangedProxy won't go away until the second GC, PropertyChangedProxy unsubscribes in its finalizer
-			Assert.False(await proxyRef.WaitForCollect(), "WeakPropertyChangedProxy should not be alive!");
+			Assert.False(await subscriptionsRef.WaitForCollect(), "TypedBindingSubscriptions should not be alive!");
 		}
 
 		[Fact]

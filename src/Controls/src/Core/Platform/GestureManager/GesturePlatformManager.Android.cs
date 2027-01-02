@@ -10,6 +10,8 @@ using AndroidX.Core.View;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using static Android.Views.View;
 using AView = Android.Views.View;
 
@@ -18,17 +20,23 @@ namespace Microsoft.Maui.Controls.Platform
 	class GesturePlatformManager : IGesturePlatformManager
 	{
 		IViewHandler? _handler;
-		Lazy<ScaleGestureDetector> _scaleDetector;
-		Lazy<TapAndPanGestureDetector> _tapAndPanAndSwipeDetector;
-		Lazy<DragAndDropGestureHandler> _dragAndDropGestureHandler;
-		Lazy<PointerGestureHandler> _pointerGestureHandler;
-		LongPressGestureHandler? _longPressGestureHandler;
-		bool _keepTouchListenerForPendingButtonClick;
-		readonly bool _subscribeToElementChanges;
+		ScaleGestureDetector? _scaleDetector;
+		TapAndPanGestureDetector? _tapAndPanAndSwipeDetector;
+		DragAndDropGestureHandler? _dragAndDropGestureHandler;
+		PointerGestureHandler? _pointerGestureHandler;
 		bool _disposed;
+		// Removing a handler that was never added still allocates in the Android event accessors
+		bool _touchHandlerAdded;
+		bool _keyPressHandlerAdded;
 		bool _inputTransparent;
 		bool _isEnabled;
+		bool _consumesTouches;
+		bool _handlesLongPress;
+		bool _hasTouchSubscription;
+		Action<MotionEvent>? _cancelLongPress;
+		List<DragGestureRecognizer>? _observedDragRecognizers;
 		bool? _focusableDefaultValue;
+		WeakReference<global::Android.Widget.TextView>? _wrappedTextView;
 		bool? _contextClickableDefaultValue;
 		GestureItemTouchListener? _recyclerViewTouchListener;
 		readonly SwipeGestureHandler _childSwipeHandler;
@@ -41,15 +49,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public GesturePlatformManager(IViewHandler handler, bool subscribeToElementChanges = true)
 		{
 			_handler = handler;
-			_subscribeToElementChanges = subscribeToElementChanges;
-			// A GraphicsView handles touch on its native view, bypassing the wrapper's touch listener.
-			var platformView = handler.PlatformView is PlatformTouchGraphicsView graphicsView ? graphicsView : handler.ToPlatform();
-			_control = new WeakReference<AView>(platformView);
-			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
-			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
-			_dragAndDropGestureHandler = new Lazy<DragAndDropGestureHandler>(InitializeDragAndDropHandler);
-			_pointerGestureHandler = new Lazy<PointerGestureHandler>(InitializePointerHandler);
-			_childSwipeHandler = new SwipeGestureHandler(() => View);
+			_control = new WeakReference<AView>(_handler.ToPlatform());
 			SetupElement(null, Element);
 		}
 
@@ -70,6 +70,10 @@ namespace Microsoft.Maui.Controls.Platform
 					_control = null;
 			}
 		}
+
+		TapAndPanGestureDetector TapAndPanAndSwipeDetector => _tapAndPanAndSwipeDetector ??= InitializeTapAndPanAndSwipeDetector();
+
+		ScaleGestureDetector ScaleDetector => _scaleDetector ??= CreateScaleDetector();
 
 		public bool OnTouchEvent(MotionEvent e)
 		{
@@ -93,13 +97,20 @@ namespace Microsoft.Maui.Controls.Platform
 			var eventConsumed = false;
 			if (ViewHasPinchGestures())
 			{
-				eventConsumed = _scaleDetector.Value.OnTouchEvent(e);
+				eventConsumed = ScaleDetector.OnTouchEvent(e);
 			}
 
-			if (!ViewHasPinchGestures() || !_scaleDetector.Value.IsInProgress)
-				eventConsumed = _tapAndPanAndSwipeDetector.Value.OnTouchEvent(e) || eventConsumed;
+			if (!ViewHasPinchGestures() || !ScaleDetector.IsInProgress)
+				eventConsumed = TapAndPanAndSwipeDetector.OnTouchEvent(e) || eventConsumed;
 
 			return eventConsumed;
+		}
+
+		// Gesture detectors that saw the press but didn't take the touch don't get the cancel when a context menu opens
+		void CancelLongPress(MotionEvent cancel)
+		{
+			if (_tapAndPanAndSwipeDetector is { } detector && detector.Handle != IntPtr.Zero)
+				detector.CancelLongPress(cancel);
 		}
 
 		public void Dispose()
@@ -113,12 +124,12 @@ namespace Microsoft.Maui.Controls.Platform
 			// Make sure we're not testing for gestures on old motion events after our 
 			// detectors have already been disposed
 
-			if (_scaleDetector.IsValueCreated && _scaleDetector.Value.Handle == IntPtr.Zero)
+			if (_scaleDetector is not null && _scaleDetector.Handle == IntPtr.Zero)
 			{
 				return false;
 			}
 
-			if (_tapAndPanAndSwipeDetector.IsValueCreated && _tapAndPanAndSwipeDetector.Value.Handle == IntPtr.Zero)
+			if (_tapAndPanAndSwipeDetector is not null && _tapAndPanAndSwipeDetector.Handle == IntPtr.Zero)
 			{
 				return false;
 			}
@@ -165,7 +176,13 @@ namespace Microsoft.Maui.Controls.Platform
 			return detector;
 		}
 
-		ScaleGestureDetector InitializeScaleDetector()
+		// Installed by the PinchGestureRecognizer constructor: pinch handling is only needed once one exists.
+		internal static Func<GesturePlatformManager, ScaleGestureDetector>? ScaleDetectorFactory { get; set; }
+
+		ScaleGestureDetector CreateScaleDetector() =>
+			(ScaleDetectorFactory ?? throw new InvalidOperationException("A PinchGestureRecognizer must be created before its scale detector."))(this);
+
+		internal ScaleGestureDetector InitializeScaleDetector()
 		{
 			if (Control?.Context == null)
 				throw new InvalidOperationException("Context cannot be null here");
@@ -185,14 +202,35 @@ namespace Microsoft.Maui.Controls.Platform
 			if (View is null)
 				return false;
 
-			int count = View.GestureRecognizers.Count;
+			int count = View.GestureRecognizersOrEmpty.Count;
 			for (var i = 0; i < count; i++)
 			{
-				if (View.GestureRecognizers[i] is PinchGestureRecognizer)
+				if (View.GestureRecognizersOrEmpty[i] is PinchGestureRecognizer)
 					return true;
 			}
 
 			return false;
+		}
+
+		// Whether the gesture recognizers take the touch (drop targets only watch drags) and handle long presses
+		static (bool ConsumesTouches, bool HandlesLongPress) GetTouchBehavior(View view)
+		{
+			int count = view.GestureRecognizersOrEmpty.Count;
+			if (count == 0)
+				return (true, false);
+
+			var consumesTouches = false;
+			var handlesLongPress = false;
+			for (var i = 0; i < count; i++)
+			{
+				var recognizer = view.GestureRecognizersOrEmpty[i];
+				consumesTouches |= recognizer is not DropGestureRecognizer;
+
+				// A drag recognizer that can't drag does nothing on a long press
+				handlesLongPress |= recognizer is LongPressGestureRecognizer or DragGestureRecognizer { CanDrag: true };
+			}
+
+			return (consumesTouches, handlesLongPress);
 		}
 
 		void SetupGestures()
@@ -216,7 +254,7 @@ namespace Microsoft.Maui.Controls.Platform
 			//
 			// Most likely we should just not subscribe to Touch at all if the only gesture is a PGR
 			// But that will be re-evaluated for preview6
-			if (View.GestureRecognizers.Count == 0)
+			if (View.GestureRecognizersOrEmpty.Count == 0)
 			{
 				var recognizers = View.GestureController.CompositeGestureRecognizers;
 				foreach (var recognizer in recognizers)
@@ -233,18 +271,16 @@ namespace Microsoft.Maui.Controls.Platform
 				shouldAddTouchEvent = true;
 			}
 
-			_keepTouchListenerForPendingButtonClick =
-				!shouldAddTouchEvent && _longPressGestureHandler?.HasPendingButtonClickCancellation == true;
 
 			// Always unsubscribe first to avoid duplicates
-			ClearRecyclerViewTouchListener(platformView);
-			platformView.Touch -= OnPlatformViewTouched;
-			platformView.KeyPress -= OnKeyPress;
-			if (platformView is LayoutViewGroup layoutViewGroup)
-			{
-				layoutViewGroup.ChildTouch = null;
-			}
+			ClearPlatformViewHandlers(platformView);
 
+			// Context flyouts follow how Android routes long presses, so they need to know which views
+			// receive touches through gesture recognizers and which ones handle long presses themselves
+			_hasTouchSubscription = shouldAddTouchEvent;
+			(_consumesTouches, _handlesLongPress) = shouldAddTouchEvent ? GetTouchBehavior(View) : (false, false);
+			ObserveDragRecognizers(shouldAddTouchEvent ? View : null);
+			UpdateContextFlyoutGestureState();
 
 			if (shouldAddTouchEvent)
 			{
@@ -267,14 +303,26 @@ namespace Microsoft.Maui.Controls.Platform
 				else
 				{
 					platformView.Touch += OnPlatformViewTouched;
+					_touchHandlerAdded = true;
+
+					// A selectable text view is clickable, so it consumes touches before the wrapper that
+					// hosts the gestures (shadow, clip) gets to see them.
+					if (View is Label && platformView is WrapperView wrapper && wrapper.ChildCount > 0 && wrapper.GetChildAt(0) is global::Android.Widget.TextView textView)
+					{
+						_wrappedTextView = new WeakReference<global::Android.Widget.TextView>(textView);
+						textView.Touch += OnWrappedTextViewTouched;
+					}
 				}
 
 				// If we have a TapGestureRecognizer or LongPressGestureRecognizer, we need to handle key presses
 				if (View.HasAccessibleTapGesture() || View.HasAccessibleLongPressGesture())
 				{
 					platformView.KeyPress += OnKeyPress;
+					_keyPressHandlerAdded = true;
 					_focusableDefaultValue ??= platformView.Focusable;
 					platformView.Focusable = true;
+					if (_handler is { } handler)
+						ViewHandler.RememberFocusableForFocusTracking(handler);
 				}
 			}
 			else
@@ -338,6 +386,12 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
+			if (RuntimeFeature.AreMobileContextFlyoutsEnabled && ContextFlyoutKeyTracker.IsEmbeddedFlyoutKeyUp(e.Event))
+			{
+				e.Handled = true;
+				return;
+			}
+
 			if (View is null || sender is not AView platformView)
 			{
 				e.Handled = false;
@@ -367,6 +421,49 @@ namespace Microsoft.Maui.Controls.Platform
 			e.Handled = false;
 		}
 
+		void ClearPlatformViewHandlers(AView platformView)
+		{
+			ClearRecyclerViewTouchListener(platformView);
+
+			if (_touchHandlerAdded)
+			{
+				platformView.Touch -= OnPlatformViewTouched;
+				_touchHandlerAdded = false;
+			}
+
+			if (_keyPressHandlerAdded)
+			{
+				platformView.KeyPress -= OnKeyPress;
+				_keyPressHandlerAdded = false;
+			}
+
+			ClearWrappedTextViewTouchListener();
+		}
+
+		void ClearWrappedTextViewTouchListener()
+		{
+			if (_wrappedTextView?.TryGetTarget(out var textView) == true)
+			{
+				textView.Touch -= OnWrappedTextViewTouched;
+			}
+
+			_wrappedTextView = null;
+		}
+
+		void OnWrappedTextViewTouched(object? sender, AView.TouchEventArgs e)
+		{
+			// Only selectable text needs this, otherwise the wrapper receives the touch itself.
+			if (_disposed || sender is not global::Android.Widget.TextView { IsTextSelectable: true } || e.Event is null)
+			{
+				e.Handled = false;
+				return;
+			}
+
+			// Process the gestures but still let the text view see the touch so it can start a selection.
+			OnTouchEvent(e.Event);
+			e.Handled = false;
+		}
+
 		void OnPlatformViewTouched(object? sender, AView.TouchEventArgs e)
 		{
 			if (sender is LayoutViewGroup layout)
@@ -382,71 +479,21 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_disposed)
 			{
 				var platformView = Control;
-				if (platformView != null)
+				if (platformView != null && _touchHandlerAdded)
+				{
 					platformView.Touch -= OnPlatformViewTouched;
+					_touchHandlerAdded = false;
+				}
 
 				return;
 			}
 
 			if (e.Event != null)
 			{
-				if (sender is PlatformTouchGraphicsView graphicsView)
-				{
-					var wasProcessingGestureTouch = graphicsView.IsProcessingGestureTouch;
-					var wasEnabledDuringRelease = graphicsView.IsEnabledDuringRelease;
-					graphicsView.IsProcessingGestureTouch = true;
-					try
-					{
-						if (OnTouchEvent(e.Event))
-							graphicsView.MarkGestureHandled();
-						graphicsView.RecordGestureEnabledChange(wasEnabledDuringRelease);
-					}
-					finally
-					{
-						graphicsView.IsProcessingGestureTouch = wasProcessingGestureTouch;
-					}
-					e.Handled = false;
-				}
-				else
-				{
-					bool handled = OnTouchEvent(e.Event);
-					e.Handled = Element is not (Entry or Editor) && handled;
-				}
-			}
+				var handled = OnTouchEvent(e.Event);
 
-			if (_keepTouchListenerForPendingButtonClick && _longPressGestureHandler?.HasPendingButtonClickCancellation != true)
-			{
-				_keepTouchListenerForPendingButtonClick = false;
-				if (sender is AView platformView)
-				{
-					platformView.Touch -= OnPlatformViewTouched;
-				}
-			}
-		}
-
-		void OnChildTouched(MotionEvent e)
-		{
-			if (_disposed || !_isEnabled || _inputTransparent)
-			{
-				return;
-			}
-
-			switch (e.ActionMasked)
-			{
-				case MotionEventActions.Down:
-					_childSwipeStart = (e.RawX, e.RawY);
-					break;
-				case MotionEventActions.Up when _childSwipeStart is { } endStart:
-					_childSwipeStart = null;
-					if (!LayoutViewGroup.SwipeRecognized &&
-						_childSwipeHandler.CompleteSwipe(e.RawX - endStart.X, e.RawY - endStart.Y))
-					{
-						LayoutViewGroup.NotifySwipeRecognized(e);
-					}
-					break;
-				case MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel:
-					_childSwipeStart = null;
-					break;
+				// Let selectable text also see the touch so long-press selection still works next to gestures.
+				e.Handled = handled && sender is not global::Android.Widget.TextView { IsTextSelectable: true };
 			}
 		}
 
@@ -457,18 +504,14 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				platformView.Focusable = _focusableDefaultValue ?? platformView.Focusable;
 				_focusableDefaultValue = null;
+				_consumesTouches = _handlesLongPress = _hasTouchSubscription = false;
+				ContextFlyoutManager.SetGestureState(platformView, false, false, null);
 				platformView.ContextClickable = _contextClickableDefaultValue ?? platformView.ContextClickable;
 				_contextClickableDefaultValue = null;
-				ClearRecyclerViewTouchListener(platformView);
-				platformView.Touch -= OnPlatformViewTouched;
-				platformView.KeyPress -= OnKeyPress;
-				if (platformView is LayoutViewGroup layout)
-				{
-					layout.ChildTouch = null;
-				}
+				ClearPlatformViewHandlers(platformView);
 			}
 
-			_childSwipeStart = null;
+			ObserveDragRecognizers(null);
 			_handler = null;
 			if (_subscribeToElementChanges && oldElement != null)
 			{
@@ -503,31 +546,60 @@ namespace Microsoft.Maui.Controls.Platform
 			SetupGestures();
 		}
 
-		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
-			UpdateGestureRecognizers();
+		// Whether a drag recognizer can drag decides whether it takes long presses over from context flyouts
+		void ObserveDragRecognizers(View? view)
+		{
+			if (_observedDragRecognizers is not null)
+			{
+				foreach (var recognizer in _observedDragRecognizers)
+					recognizer.PropertyChanged -= OnDragRecognizerPropertyChanged;
 
-		internal void UpdateGestureRecognizers()
+				_observedDragRecognizers = null;
+			}
+
+			if (view is null)
+				return;
+
+			for (var i = 0; i < view.GestureRecognizersOrEmpty.Count; i++)
+			{
+				if (view.GestureRecognizersOrEmpty[i] is DragGestureRecognizer drag)
+				{
+					drag.PropertyChanged += OnDragRecognizerPropertyChanged;
+					(_observedDragRecognizers ??= new List<DragGestureRecognizer>()).Add(drag);
+				}
+			}
+		}
+
+		void OnDragRecognizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != DragGestureRecognizer.CanDragProperty.PropertyName || View is null || !_hasTouchSubscription)
+				return;
+
+			(_consumesTouches, _handlesLongPress) = GetTouchBehavior(View);
+			UpdateContextFlyoutGestureState();
+		}
+
+		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
 			UpdateDragAndDrop();
 			UpdatePointer();
 			SetupGestures();
 
-			if (_tapAndPanAndSwipeDetector.IsValueCreated)
-				_tapAndPanAndSwipeDetector.Value.UpdateLongPressSettings();
+			_tapAndPanAndSwipeDetector?.UpdateLongPressSettings();
 
 			View?.AddOrRemoveControlsAccessibilityDelegate();
 		}
 
 		void UpdateDragAndDrop()
 		{
-			if (_dragAndDropGestureHandler.IsValueCreated || HasRecognizer<DropGestureRecognizer>(View?.GestureRecognizers))
-				_dragAndDropGestureHandler.Value.SetupHandlerForDrop();
+			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+				(_dragAndDropGestureHandler ??= InitializeDragAndDropHandler()).SetupHandlerForDrop();
 		}
 
 		void UpdatePointer()
 		{
-			if (_pointerGestureHandler.IsValueCreated || HasRecognizer<PointerGestureRecognizer>(View?.GetCompositeGestureRecognizers()))
-				_pointerGestureHandler.Value.SetupHandlerForPointer();
+			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+				(_pointerGestureHandler ??= InitializePointerHandler()).SetupHandlerForPointer();
 		}
 
 		static bool HasRecognizer<T>(IList<IGestureRecognizer>? recognizers)
@@ -572,15 +644,8 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				SetupElement(Element, null);
 
-				if (_tapAndPanAndSwipeDetector.IsValueCreated)
-				{
-					_tapAndPanAndSwipeDetector.Value.Dispose();
-				}
-
-				if (_scaleDetector.IsValueCreated)
-				{
-					_scaleDetector.Value.Dispose();
-				}
+				_tapAndPanAndSwipeDetector?.Dispose();
+				_scaleDetector?.Dispose();
 
 				_control = null;
 				_handler = null;
@@ -595,6 +660,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_inputTransparent = Element.InputTransparent;
+			UpdateContextFlyoutGestureState();
 		}
 
 		void UpdateIsEnabled()
@@ -605,7 +671,30 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_isEnabled = Element.IsEnabled;
+			UpdateContextFlyoutGestureState();
 			UpdateContextClickable();
+		}
+
+		// Disabled and input transparent views don't take touches through their gesture recognizers
+		void UpdateContextFlyoutGestureState()
+		{
+			if (Control is not AView platformView)
+				return;
+
+			var active = _isEnabled && !_inputTransparent;
+			var handlesLongPress = active && _handlesLongPress;
+			if (handlesLongPress && _cancelLongPress is null)
+			{
+				// Kept by the platform view, so it must not keep this manager and its handler alive
+				var weakManager = new WeakReference<GesturePlatformManager>(this);
+				_cancelLongPress = cancel =>
+				{
+					if (weakManager.TryGetTarget(out var manager))
+						manager.CancelLongPress(cancel);
+				};
+			}
+
+			ContextFlyoutManager.SetGestureState(platformView, active && _consumesTouches, handlesLongPress, handlesLongPress ? _cancelLongPress : null);
 		}
 
 		void ClearRecyclerViewTouchListener(AView platformView)

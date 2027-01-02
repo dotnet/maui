@@ -9,6 +9,13 @@ namespace MauiApp._1.Data;
 /// </summary>
 public class CategoryRepository
 {
+	private const string CreateTableSql = @"
+            CREATE TABLE IF NOT EXISTS Category (
+                ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                Title TEXT NOT NULL,
+                Color TEXT NOT NULL
+            );";
+
 	private bool _hasBeenInitialized = false;
 	private readonly ILogger _logger;
 
@@ -35,12 +42,7 @@ public class CategoryRepository
 		try
 		{
 			var createTableCmd = connection.CreateCommand();
-			createTableCmd.CommandText = @"
-            CREATE TABLE IF NOT EXISTS Category (
-                ID INTEGER PRIMARY KEY AUTOINCREMENT,
-                Title TEXT NOT NULL,
-                Color TEXT NOT NULL
-            );";
+			createTableCmd.CommandText = CreateTableSql;
 			await createTableCmd.ExecuteNonQueryAsync();
 		}
 		catch (Exception e)
@@ -120,7 +122,20 @@ public class CategoryRepository
 		await using var connection = new SqliteConnection(Constants.DatabasePath);
 		await connection.OpenAsync();
 
+		return await SaveItemAsync(item, connection, null);
+	}
+
+	/// <summary>
+	/// Saves a category using an open connection and an optional transaction.
+	/// </summary>
+	/// <param name="item">The category to save.</param>
+	/// <param name="connection">The open database connection.</param>
+	/// <param name="transaction">The transaction to enlist in, if any.</param>
+	/// <returns>The ID of the saved category.</returns>
+	public async Task<int> SaveItemAsync(Category item, SqliteConnection connection, SqliteTransaction? transaction)
+	{
 		var saveCmd = connection.CreateCommand();
+		saveCmd.Transaction = transaction;
 		if (item.ID == 0)
 		{
 			saveCmd.CommandText = @"
@@ -180,5 +195,18 @@ public class CategoryRepository
 
 		await dropTableCmd.ExecuteNonQueryAsync();
 		_hasBeenInitialized = false;
+	}
+
+	/// <summary>
+	/// Drops and recreates the Category table using an open connection and transaction.
+	/// </summary>
+	/// <param name="connection">The open database connection.</param>
+	/// <param name="transaction">The transaction to enlist in.</param>
+	public async Task ResetTableAsync(SqliteConnection connection, SqliteTransaction transaction)
+	{
+		var resetCmd = connection.CreateCommand();
+		resetCmd.Transaction = transaction;
+		resetCmd.CommandText = "DROP TABLE IF EXISTS Category;" + CreateTableSql;
+		await resetCmd.ExecuteNonQueryAsync();
 	}
 }

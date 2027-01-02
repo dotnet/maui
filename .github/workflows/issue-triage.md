@@ -355,6 +355,8 @@ concurrency:
   queue: max
 
 timeout-minutes: 20
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 steps:
   - name: Download prepared issue evidence

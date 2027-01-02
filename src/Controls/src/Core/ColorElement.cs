@@ -5,7 +5,8 @@ namespace Microsoft.Maui.Controls
 	static class ColorElement
 	{
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ColorProperty =
-			BindableProperty.Create(nameof(IColorElement.Color), typeof(Color), typeof(IColorElement), null);
+			BindableProperty<Color?>.CreateCompatible(nameof(IColorElement.Color), typeof(IColorElement), null);
 	}
 }

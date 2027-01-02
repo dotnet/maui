@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var result = false;
 			foreach (SwipeGestureRecognizer swipeGesture in
-					 view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
+					 view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
 			{
 				((ISwipeGestureController)swipeGesture).SendSwipe(view, PixelTranslation(x), PixelTranslation(y));
 				result = true;
@@ -60,11 +60,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (view == null)
 				return false;
 
-			var context = displacement.HasValue ? view.Handler?.MauiContext?.Context : null;
-			var delta = displacement.GetValueOrDefault();
-			var totalX = context?.FromPixels(delta.X) ?? 0;
-			var totalY = context?.FromPixels(delta.Y) ?? 0;
-			foreach (SwipeGestureRecognizer swipeGesture in view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
+			foreach (SwipeGestureRecognizer swipeGesture in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
 			{
 				var detected = displacement.HasValue
 					? swipeGesture.DetectSwipe(view, swipeGesture.Direction, totalX, totalY)
@@ -81,7 +77,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public bool HasAnyGestures()
 		{
 			var view = GetView();
-			return view != null && view.GestureRecognizers.OfType<SwipeGestureRecognizer>().Any();
+			return view != null && view.GestureRecognizersOrEmpty.OfType<SwipeGestureRecognizer>().Any();
 		}
 	}
 }

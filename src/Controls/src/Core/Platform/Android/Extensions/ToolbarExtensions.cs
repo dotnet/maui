@@ -35,7 +35,7 @@ namespace Microsoft.Maui.Controls.Platform
 		static readonly ConcurrentDictionary<int, WeakReference<ToolbarItem>> _menuItemToolbarItemMap = new();
 
 		// Track badge drawables per menu item ID for lifecycle management
-		static readonly ConcurrentDictionary<int, BadgeDrawable> _badgeDrawables = new();
+		static readonly ConcurrentDictionary<int, (BadgeDrawable Badge, AView Anchor)> _badgeDrawables = new();
 
 		public static void UpdateIsVisible(this AToolbar nativeToolbar, Toolbar toolbar)
 		{
@@ -367,7 +367,7 @@ namespace Microsoft.Maui.Controls.Platform
 					var menuItem = menu.GetItem(i);
 					if (menuItem != null)
 					{
-						CleanupBadgeDrawable(menuItem.ItemId);
+						CleanupBadgeDrawable(toolbar, menuItem.ItemId);
 						_menuItemToolbarItemMap.TryRemove(menuItem.ItemId, out _);
 					}
 				}
@@ -405,8 +405,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 				// Guard against recycled menu items: verify this menuItemId still
 				// maps to the same ToolbarItem we intended to update
-				if (_menuItemToolbarItemMap.TryGetValue(menuItemId, out var weakRef) &&
-					weakRef.TryGetTarget(out var currentToolbarItem) &&
+				if (!_menuItemToolbarItemMap.TryGetValue(menuItemId, out var weakRef) ||
+					!weakRef.TryGetTarget(out var currentToolbarItem) ||
 					!ReferenceEquals(currentToolbarItem, toolbarItem))
 					return;
 
@@ -443,35 +443,42 @@ namespace Microsoft.Maui.Controls.Platform
 					anchorView.Overlay?.Add(badge);
 				}
 
-				_badgeDrawables[menuItemId] = badge;
+				_badgeDrawables[menuItemId] = (badge, anchorView);
 			});
 		}
 
 		static void CleanupBadgeDrawable(AToolbar toolbar, int menuItemId)
 		{
-			if (_badgeDrawables.TryRemove(menuItemId, out var existingBadge))
+			if (_badgeDrawables.TryRemove(menuItemId, out var registration))
 			{
 				var anchorView = toolbar.FindViewById(menuItemId);
 				if (anchorView != null)
 				{
 					try
 					{
-						BadgeUtils.DetachBadgeDrawable(existingBadge, toolbar, menuItemId);
+						BadgeUtils.DetachBadgeDrawable(registration.Badge, toolbar, menuItemId);
 					}
 					catch (Java.Lang.Exception)
 					{
-						anchorView.Overlay?.Remove(existingBadge);
+						anchorView.Overlay?.Remove(registration.Badge);
 					}
 				}
-				existingBadge.Dispose();
+				registration.Anchor.Overlay?.Remove(registration.Badge);
+				registration.Badge.Dispose();
 			}
 		}
 
 		static void CleanupBadgeDrawable(int menuItemId)
 		{
-			if (_badgeDrawables.TryRemove(menuItemId, out var existingBadge))
-				existingBadge.Dispose();
+			if (_badgeDrawables.TryRemove(menuItemId, out var registration))
+			{
+				registration.Anchor.Overlay?.Remove(registration.Badge);
+				registration.Badge.Dispose();
+			}
 		}
+
+		internal static BadgeDrawable? GetBadgeDrawable(int menuItemId) =>
+			_badgeDrawables.TryGetValue(menuItemId, out var registration) ? registration.Badge : null;
 
 		public static void UpdateMenuItems(this AToolbar toolbar,
 			IEnumerable<ToolbarItem> sortedToolbarItems,
@@ -498,6 +505,43 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
+			// Installed by the ToolbarItem constructor: without any ToolbarItem there are no menu items to update.
+			MenuItemsUpdater?.Invoke(
+				toolbar,
+				sortedToolbarItems,
+				mauiContext,
+				tintColor,
+				toolbarItemChanged,
+				previousMenuItems,
+				previousToolBarItems,
+				updateMenuItemIcon,
+				nativeElementRegistrations);
+		}
+
+		internal delegate void UpdateMenuItemsDelegate(
+			AToolbar toolbar,
+			IEnumerable<ToolbarItem> sortedToolbarItems,
+			IMauiContext mauiContext,
+			Color? tintColor,
+			PropertyChangedEventHandler toolbarItemChanged,
+			List<IMenuItem> previousMenuItems,
+			List<ToolbarItem> previousToolBarItems,
+			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
+			NativeElementRegistrationSet? nativeElementRegistrations);
+
+		internal static UpdateMenuItemsDelegate? MenuItemsUpdater { get; set; }
+
+		internal static void UpdateMenuItemsCore(
+			AToolbar toolbar,
+			IEnumerable<ToolbarItem> sortedToolbarItems,
+			IMauiContext mauiContext,
+			Color? tintColor,
+			PropertyChangedEventHandler toolbarItemChanged,
+			List<IMenuItem> previousMenuItems,
+			List<ToolbarItem> previousToolBarItems,
+			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
+			NativeElementRegistrationSet? nativeElementRegistrations)
+		{
 			var currentToolbarItems = sortedToolbarItems?.ToList() ?? new List<ToolbarItem>();
 			foreach (var previousToolbarItem in previousToolBarItems)
 			{
@@ -512,6 +556,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var menu = toolbar.Menu;
+			bool hadGroups = previousMenuItems.Any(item => item.IsAlive() && item.GroupId != 0);
 
 			// menu items can be deleted by Android after switching activities, removing outdated menu items first
 			if (menu != null)
@@ -536,40 +581,66 @@ namespace Microsoft.Maui.Controls.Platform
 			foreach (var toolbarItem in previousToolBarItems)
 				toolbarItem.PropertyChanged -= toolbarItemChanged;
 
-			int i = 0;
+			var groups = new ToolbarItemGroupTracker();
+			int groupId = 0;
+			int menuItemIndex = 0;
 			foreach (var item in currentToolbarItems)
 			{
+				bool isSecondary = item.Order == ToolbarItemOrder.Secondary;
+				if (isSecondary && groups.StartsNewGroup(item.Group))
+				{
+					groupId++;
+				}
+
+				int itemGroupId = isSecondary ? groupId : 0;
+				// Group IDs cannot be changed in place. Recreate the suffix to keep native insertion order.
+				if (menuItemIndex < previousMenuItems.Count && previousMenuItems[menuItemIndex].GroupId != itemGroupId)
+				{
+					RemoveMenuItemsFrom(menuItemIndex);
+				}
+
 				UpdateMenuItem(
 					toolbar,
 					item,
-					i,
+					menuItemIndex,
 					mauiContext,
 					tintColor,
 					toolbarItemChanged,
 					previousMenuItems,
 					previousToolBarItems,
 					updateMenuItemIcon,
-					nativeElementRegistrations);
-				i++;
+					nativeElementRegistrations,
+					itemGroupId);
+				menuItemIndex++;
 			}
 
-			int toolBarItemCount = i;
-			while (toolBarItemCount < previousMenuItems.Count)
+			RemoveMenuItemsFrom(menuItemIndex);
+
+			if (menu is not null && (hadGroups || groupId != 0))
 			{
-				var menuItemToRemove = previousMenuItems[toolBarItemCount];
-				nativeElementRegistrations?.Unregister(menuItemToRemove);
-				menu?.RemoveItem(menuItemToRemove.ItemId);
-
-				// Clean up the mapping for disposed MenuItems
-				_menuItemToolbarItemMap.TryRemove(menuItemToRemove.ItemId, out _);
-				CleanupBadgeDrawable(menuItemToRemove.ItemId);
-
-				menuItemToRemove.Dispose();
-				previousMenuItems.RemoveAt(toolBarItemCount);
+				MenuCompat.SetGroupDividerEnabled(menu, groupId != 0);
 			}
 
 			previousToolBarItems.Clear();
 			previousToolBarItems.AddRange(currentToolbarItems);
+
+			void RemoveMenuItemsFrom(int index)
+			{
+				for (int previousMenuItemIndex = previousMenuItems.Count - 1; previousMenuItemIndex >= index; previousMenuItemIndex--)
+				{
+					var menuItem = previousMenuItems[previousMenuItemIndex];
+					var itemId = menuItem.ItemId;
+					nativeElementRegistrations?.Unregister(menuItem);
+					if (menu is not null)
+						CleanupBadgeDrawable(toolbar, itemId);
+					else
+						CleanupBadgeDrawable(itemId);
+					menu?.RemoveItem(itemId);
+					_menuItemToolbarItemMap.TryRemove(itemId, out _);
+					menuItem.Dispose();
+					previousMenuItems.RemoveAt(previousMenuItemIndex);
+				}
+			}
 		}
 
 		static void UpdateMenuItem(AToolbar toolbar,
@@ -581,7 +652,8 @@ namespace Microsoft.Maui.Controls.Platform
 			List<IMenuItem> previousMenuItems,
 			List<ToolbarItem> previousToolBarItems,
 			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
-			NativeElementRegistrationSet? nativeElementRegistrations)
+			NativeElementRegistrationSet? nativeElementRegistrations,
+			int groupId = 0)
 		{
 			var context = mauiContext?.Context ??
 					throw new ArgumentNullException($"{nameof(mauiContext.Context)}");
@@ -618,7 +690,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (menuItemIndex == null || menuItemIndex >= previousMenuItems?.Count)
 			{
-				menuitem = menu?.Add(0, AView.GenerateViewId(), 0, newTitle) ??
+				menuitem = menu?.Add(groupId, AView.GenerateViewId(), 0, newTitle) ??
 					throw new InvalidOperationException($"Failed to create menuitem: {newTitle}");
 				previousMenuItems?.Add(menuitem);
 			}
@@ -649,10 +721,8 @@ namespace Microsoft.Maui.Controls.Platform
 			else
 				UpdateMenuItemIcon(mauiContext, menuitem, item, tintColor);
 
-			if (item.Order != ToolbarItemOrder.Secondary)
-				menuitem.SetShowAsAction(ShowAsAction.Always);
-			else
-				menuitem.SetShowAsAction(ShowAsAction.Never);
+			// The toolbar menu is updated several times per navigation: only rebuild its action views when the placement changes.
+			PlatformInterop.SetShowAsActionIfChanged(menuitem, (int)(item.Order != ToolbarItemOrder.Secondary ? ShowAsAction.Always : ShowAsAction.Never));
 
 			menuitem.SetOnMenuItemClickListener(new GenericMenuClickListener(((IMenuItemController)item).Activate));
 			var role = item.Order == ToolbarItemOrder.Secondary
@@ -689,6 +759,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (item.Order != ToolbarItemOrder.Secondary && item.BadgeText is not null)
 				UpdateToolbarItemBadge(toolbar, menuitem, item);
+			else
+				CleanupBadgeDrawable(toolbar, menuitem.ItemId);
 		}
 
 		static void RegisterRealizedMenuItem(
@@ -804,9 +876,27 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			RegisterCurrentViews();
-			toolbar.Post(RegisterCurrentViews);
-			toolbar.PostDelayed(RegisterCurrentViews, 100);
-			toolbar.PostDelayed(RegisterCurrentViews, 500);
+
+			// The closure captures owner, which is the page itself for pushed Shell pages.
+			// Release the peer after its last run so the page doesn't wait for the GC bridge.
+			const int postedRuns = 3;
+			var remainingRuns = postedRuns;
+			Java.Lang.Runnable? registration = null;
+			registration = new Java.Lang.Runnable(() =>
+			{
+				try
+				{
+					RegisterCurrentViews();
+				}
+				finally
+				{
+					if (--remainingRuns == 0)
+						registration?.Dispose();
+				}
+			});
+			toolbar.Post(registration);
+			toolbar.PostDelayed(registration, 100);
+			toolbar.PostDelayed(registration, 500);
 		}
 
 		static AView? FindToolbarOverflowButton(AView view)

@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
+    <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
     <RootNamespace>Microsoft.Maui.Graphics.Text</RootNamespace>
     <AssemblyName>Microsoft.Maui.Graphics.Text.Markdig</AssemblyName>
     <IsTrimmable>false</IsTrimmable>

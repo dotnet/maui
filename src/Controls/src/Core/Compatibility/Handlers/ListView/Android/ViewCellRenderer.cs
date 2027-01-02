@@ -38,7 +38,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			}
 			else if (ParentView is ListView)
 			{
-				cell.IsContextActionsLegacyModeEnabled = item.On<PlatformConfiguration.Android>().GetIsContextActionsLegacyModeEnabled();
+				// Reads the same attached property on the same cell as item.On<Android>().GetIsContextActionsLegacyModeEnabled(),
+				// without creating the cell's platform configuration registry.
+				cell.IsContextActionsLegacyModeEnabled = PlatformConfiguration.AndroidSpecific.ViewCell.GetIsContextActionsLegacyModeEnabled(cell);
 
 				unevenRows = ListView.HasUnevenRowsProperty;
 				rowHeight = ListView.RowHeightProperty;
@@ -48,7 +50,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (cell.View == null)
 				throw new InvalidOperationException($"ViewCell must have a {nameof(cell.View)}");
 
-			var view = (IPlatformViewHandler)cell.View.ToHandler(cell.FindMauiContext());
+			var view = (IPlatformViewHandler)cell.View.ToHandlerForFramework(cell.FindMauiContext());
 			cell.View.IsPlatformEnabled = true;
 
 			// If the convertView is null we don't want to return the same view, we need to return a new one.
@@ -79,7 +81,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			c?.DisconnectHandler();
 		}
 
-		internal sealed class ViewCellContainer : ViewGroup, INativeElementView
+		internal sealed class ViewCellContainer : ViewGroup, INativeElementView, IVisualTreeElementProvidable
 		{
 			readonly View _parent;
 			readonly BindableProperty _rowHeight;
@@ -93,6 +95,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			ListViewRenderer _listViewRenderer;
 			bool _watchForLongPress;
 			AView _currentView;
+
+			IVisualTreeElement IVisualTreeElementProvidable.GetElement() => _viewHandler?.VirtualView as IVisualTreeElement;
 
 			ListViewRenderer ListViewRenderer
 			{
@@ -246,7 +250,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				_viewCell = cell;
 
-				var platformView = _viewCell.View.ToPlatform(Element.FindMauiContext());
+				var platformView = _viewCell.View.ToPlatformForHandler(Element.FindMauiContext());
 				_viewHandler = (IPlatformViewHandler)_viewCell.View.Handler;
 				platformView.RemoveFromParent();
 				AddView(platformView);
@@ -349,13 +353,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				// to conflict with one another - the Tap Gesture handling will prevent the ListViewAdapter's
 				// LongClick handling from happening. So we need to watch locally for LongPress and if we see it,
 				// trigger the LongClick manually.
-				_watchForLongPress = _viewCell.ContextActions.Count > 0
+				// ContextActionsIfCreated avoids creating an empty ContextActions collection for every cell;
+				// a cell whose collection was never created has no context actions.
+				_watchForLongPress = _viewCell.ContextActionsIfCreated is { Count: > 0 }
 					&& HasTapGestureRecognizers(vw);
 			}
 
 			static bool HasTapGestureRecognizers(View view)
 			{
-				return view.GestureRecognizers.Any(t => t is TapGestureRecognizer)
+				return view.GestureRecognizersOrEmpty.Any(t => t is TapGestureRecognizer)
 					|| ((IElementController)view).LogicalChildren.OfType<View>().Any(HasTapGestureRecognizers);
 			}
 

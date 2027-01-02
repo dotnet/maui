@@ -261,13 +261,25 @@ namespace Microsoft.Maui.Maps.Handlers
 				nativePolygon.FillColor = solidFillPaint.Color.AsColor();
 
 			nativePolygon.StrokeWidth = (float)mauiPolygon.StrokeThickness;
-			nativePolygon.Points = mauiPolygon.Select(position => new LatLng(position.Latitude, position.Longitude)).ToList();
+			nativePolygon.Points = ToLatLngList(mauiPolygon);
 
 			if (mauiPolygon is IMapElement mapElement)
 			{
 				nativePolygon.Visible = mapElement.IsVisible;
 				nativePolygon.ZIndex = mapElement.ZIndex;
 			}
+		}
+
+		static List<LatLng> ToLatLngList(IGeoPathMapElement geoPath)
+		{
+			var points = new List<LatLng>(geoPath.Count);
+			for (int i = 0; i < geoPath.Count; i++)
+			{
+				var position = geoPath[i];
+				points.Add(new LatLng(position.Latitude, position.Longitude));
+			}
+
+			return points;
 		}
 
 		void PolylineOnPropertyChanged(IGeoPathMapElement mauiPolyline)
@@ -281,7 +293,7 @@ namespace Microsoft.Maui.Maps.Handlers
 				nativePolyline.Color = solidPaint.Color.AsColor();
 
 			nativePolyline.Width = (float)mauiPolyline.StrokeThickness;
-			nativePolyline.Points = mauiPolyline.Select(position => new LatLng(position.Latitude, position.Longitude)).ToList();
+			nativePolyline.Points = ToLatLngList(mauiPolyline);
 
 			if (mauiPolyline is IMapElement mapElement)
 			{
@@ -563,7 +575,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			AddPins((IList)VirtualView.Pins);
 		}
 
-		internal void UpdateVisibleRegion(LatLng pos)
+		internal void UpdateVisibleRegion()
 		{
 			var map = Map;
 			if (map == null ||
@@ -571,13 +583,19 @@ namespace Microsoft.Maui.Maps.Handlers
 				((IElementHandler)this).PlatformView is not MapView platformView)
 				return;
 
-			Projection projection = map.Projection;
+			using var cameraPosition = map.CameraPosition;
+			using var pos = cameraPosition.Target;
+			using var projection = map.Projection;
 			int width = platformView.Width;
 			int height = platformView.Height;
-			LatLng ul = projection.FromScreenLocation(new global::Android.Graphics.Point(0, 0));
-			LatLng ur = projection.FromScreenLocation(new global::Android.Graphics.Point(width, 0));
-			LatLng ll = projection.FromScreenLocation(new global::Android.Graphics.Point(0, height));
-			LatLng lr = projection.FromScreenLocation(new global::Android.Graphics.Point(width, height));
+			using var point = new global::Android.Graphics.Point(0, 0);
+			using var ul = projection.FromScreenLocation(point);
+			point.Set(width, 0);
+			using var ur = projection.FromScreenLocation(point);
+			point.Set(0, height);
+			using var ll = projection.FromScreenLocation(point);
+			point.Set(width, height);
+			using var lr = projection.FromScreenLocation(point);
 			double dlat = Math.Max(Math.Abs(ul.Latitude - lr.Latitude), Math.Abs(ur.Latitude - ll.Latitude));
 			double dlong = Math.Max(Math.Abs(ul.Longitude - lr.Longitude), Math.Abs(ur.Longitude - ll.Longitude));
 			virtualView.VisibleRegion = new MapSpan(new Devices.Sensors.Location(pos.Latitude, pos.Longitude), dlat, dlong);
@@ -601,7 +619,7 @@ namespace Microsoft.Maui.Maps.Handlers
 				_init = false;
 			}
 
-			UpdateVisibleRegion(Map.CameraPosition.Target);
+			UpdateVisibleRegion();
 		}
 
 		void MoveToRegion(MapSpan span, bool animate)
@@ -791,8 +809,7 @@ namespace Microsoft.Maui.Maps.Handlers
 				_subscribedPins.Add(observable);
 			}
 
-			_pinImageSourceVersions.TryAdd(pin, 0);
-			AddPinAsync(pin, ct).FireAndForget();
+			AddPinAsync(pin, ct).FireAndForget(this);
 		}
 
 		void PinOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -847,7 +864,7 @@ namespace Microsoft.Maui.Maps.Handlers
 					marker.Snippet = pin.Address;
 					break;
 				case nameof(IMapPin.ImageSource):
-					UpdatePinImageSourceAsync(pin, marker, _addPinsCts?.Token ?? CancellationToken.None).FireAndForget();
+					UpdatePinImageSourceAsync(pin, marker, _addPinsCts?.Token ?? CancellationToken.None).FireAndForget(this);
 					break;
 			}
 		}
@@ -1466,7 +1483,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			if (_googleMap == null)
 				return;
 
-			_handler?.UpdateVisibleRegion(_googleMap.CameraPosition.Target);
+			_handler?.UpdateVisibleRegion();
 		}
 
 		void GoogleMap.IOnCameraIdleListener.OnCameraIdle()

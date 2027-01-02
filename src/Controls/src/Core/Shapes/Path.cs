@@ -3,12 +3,14 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that can draw complex geometries defined by a <see cref="PathGeometry"/>.
 	/// </summary>
+	[ElementHandler<PathHandler>]
 	public sealed partial class Path : Shape, IShape
 	{
 		WeakGeometryChangedProxy _dataProxy;
@@ -23,20 +25,15 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 		}
 
-		~Path()
-		{
-			_dataProxy?.Unsubscribe();
-			_transformProxy?.Unsubscribe();
-		}
-
 		public Path(Geometry data) : this()
 		{
 			Data = data;
 		}
 
 		/// <summary>Bindable property for <see cref="Data"/>.</summary>
+		[BindableProperty<Geometry>]
 		public static readonly BindableProperty DataProperty =
-			 BindableProperty.Create(nameof(Data), typeof(Geometry), typeof(Path), null,
+			 BindableProperty<Geometry>.CreateCompatible(nameof(Data), typeof(Path), null,
 				 propertyChanging: (bindable, oldValue, newValue) =>
 				 {
 					 if (oldValue != null)
@@ -49,8 +46,9 @@ namespace Microsoft.Maui.Controls.Shapes
 				 });
 
 		/// <summary>Bindable property for <see cref="RenderTransform"/>.</summary>
+		[BindableProperty<Transform>]
 		public static readonly BindableProperty RenderTransformProperty =
-			BindableProperty.Create(nameof(RenderTransform), typeof(Transform), typeof(Path), null,
+			BindableProperty<Transform>.CreateCompatible(nameof(RenderTransform), typeof(Path), null,
 				propertyChanging: (bindable, oldValue, newValue) =>
 				{
 					if (oldValue != null)
@@ -68,8 +66,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(PathGeometryConverter))]
 		public Geometry Data
 		{
-			set { SetValue(DataProperty, value); }
-			get { return (Geometry)GetValue(DataProperty); }
+			set { SetValue((BindableProperty<Geometry>)DataProperty, value); }
+			get { return GetValue((BindableProperty<Geometry>)DataProperty); }
 		}
 
 		/// <summary>
@@ -82,8 +80,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </remarks>
 		public Transform RenderTransform
 		{
-			set { SetValue(RenderTransformProperty, value); }
-			get { return (Transform)GetValue(RenderTransformProperty); }
+			set { SetValue((BindableProperty<Transform>)RenderTransformProperty, value); }
+			get { return GetValue((BindableProperty<Transform>)RenderTransformProperty); }
 		}
 
 		void NotifyDataChanges()
@@ -94,6 +92,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_dataChanged ??= (sender, e) => OnPropertyChanged(nameof(Data));
 				_dataProxy ??= new WeakGeometryChangedProxy();
+				TrackWeakEventProxy(_dataProxy);
 				_dataProxy.Subscribe(data, _dataChanged);
 			}
 		}
@@ -111,6 +110,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_transformChanged ??= OnTransformPropertyChanged;
 				_transformProxy ??= new WeakNotifyPropertyChangedProxy();
+				TrackWeakEventProxy(_transformProxy);
 				_transformProxy.Subscribe(renderTransform, _transformChanged);
 			}
 		}
@@ -128,7 +128,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			}
 		}
 
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
@@ -172,6 +172,34 @@ namespace Microsoft.Maui.Controls.Shapes
 			Data?.AppendPath(path);
 
 			return path;
+		}
+
+		internal bool CanCacheGeometry()
+		{
+			var data = Data;
+			if (data is PathGeometry geometry)
+			{
+				// Poly segments' point edits and custom segments may not raise change
+				// notifications, so only cache the known, individually observable types.
+				var figures = geometry.Figures;
+				for (int i = 0; i < figures.Count; i++)
+				{
+					var segments = figures[i].Segments;
+					for (int j = 0; j < segments.Count; j++)
+					{
+						var segmentType = segments[j]?.GetType();
+						if (segmentType != typeof(LineSegment) && segmentType != typeof(ArcSegment) &&
+							segmentType != typeof(BezierSegment) && segmentType != typeof(QuadraticBezierSegment))
+							return false;
+					}
+				}
+
+				return true;
+			}
+
+			// A group may include custom geometries or nested changes it doesn't report.
+			var type = data?.GetType();
+			return type is null || type == typeof(LineGeometry) || type == typeof(RectangleGeometry) || type == typeof(EllipseGeometry);
 		}
 	}
 }

@@ -4,8 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Media;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.CompilerServices;
-#if (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#if !PLATFORM || (!IOS && !ANDROID)
 using IPlatformViewHandler = Microsoft.Maui.IViewHandler;
 #endif
 #if IOS || MACCATALYST

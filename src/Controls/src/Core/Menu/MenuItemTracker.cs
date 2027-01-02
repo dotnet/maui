@@ -14,6 +14,8 @@ namespace Microsoft.Maui.Controls
 		int _flyoutDetails;
 		WeakReference<Page> _shellPage;
 		WeakReference<Page> _target;
+		// The Shell page whose menu items are tracked; unregistered when the Shell navigates away or stops being the target.
+		Page _shellChildPage;
 		List<WeakReference<Page>> _additionalTargets = new();
 		public MenuItemTracker()
 		{
@@ -71,7 +73,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		public IList<TMenuItem> ToolbarItems
+		public virtual IList<TMenuItem> ToolbarItems
 		{
 			get
 			{
@@ -212,8 +214,7 @@ namespace Microsoft.Maui.Controls
 				shell.Navigated += OnShellNavigated;
 				shell.Navigating += OnShellNavigating;
 
-				TrackShellPage(shell.GetCurrentShellPage());
-
+				RegisterShellChildPage(shell.GetCurrentShellPage());
 				return;
 			}
 
@@ -227,29 +228,32 @@ namespace Microsoft.Maui.Controls
 
 		void OnShellNavigating(object sender, ShellNavigatingEventArgs e)
 		{
-			if (ReferenceEquals(sender, Target))
-				TrackShellPage(null);
+			UnregisterShellChildPage();
 		}
 
 		void OnShellNavigated(object sender, ShellNavigatedEventArgs e)
 		{
-			if (!ReferenceEquals(sender, Target))
-				return;
-
-			TrackShellPage(((Shell)sender).GetCurrentShellPage());
+			RegisterShellChildPage(((Shell)sender).GetCurrentShellPage());
 			EmitCollectionChanged();
 		}
 
-		void TrackShellPage(Page page)
+		void RegisterShellChildPage(Page page)
 		{
-			if (_shellPage is not null && _shellPage.TryGetTarget(out var previousPage))
-				UnregisterChildPage(previousPage);
+			UnregisterShellChildPage();
 
-			_shellPage = null;
 			if (page is not null)
 			{
 				RegisterChildPage(page);
-				_shellPage = new(page);
+				_shellChildPage = page;
+			}
+		}
+
+		void UnregisterShellChildPage()
+		{
+			if (_shellChildPage is Page page)
+			{
+				_shellChildPage = null;
+				UnregisterChildPage(page);
 			}
 		}
 
@@ -277,8 +281,7 @@ namespace Microsoft.Maui.Controls
 			{
 				shell.Navigated -= OnShellNavigated;
 				shell.Navigating -= OnShellNavigating;
-				TrackShellPage(null);
-
+				UnregisterShellChildPage();
 				return;
 			}
 

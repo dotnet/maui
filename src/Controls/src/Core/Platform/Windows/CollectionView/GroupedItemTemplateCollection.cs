@@ -79,37 +79,12 @@ namespace Microsoft.Maui.Controls.Platform
 			// This is where we'll eventually look at GroupItemPropertyName
 			var groupItemsList = TemplatedItemSourceFactory.Create(group as IEnumerable, _itemTemplate, _container, mauiContext: _mauiContext);
 
-			var context = new GroupTemplateContext(groupHeaderTemplateContext, groupFooterTemplateContext, groupItemsList);
-			if (_groupItemsChanged is not null && context.Items is INotifyCollectionChanged observableItems)
-			{
-				observableItems.CollectionChanged += _groupItemsChanged;
-			}
-
-			return context;
-		}
-
-		void UnsubscribeFromGroupItems(GroupTemplateContext group)
-		{
-			if (_groupItemsChanged is not null && group.Items is INotifyCollectionChanged observableItems)
-			{
-				observableItems.CollectionChanged -= _groupItemsChanged;
-			}
-		}
-
-		void UnsubscribeFromGroupItems()
-		{
-			if (_groupItemsChanged is not null)
-			{
-				for (int i = 0; i < Count; i++)
-				{
-					UnsubscribeFromGroupItems(this[i]);
-				}
-			}
+			return new GroupTemplateContext(group, groupHeaderTemplateContext, groupFooterTemplateContext, groupItemsList);
 		}
 
 		void GroupsChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
-			_container.Dispatcher.DispatchIfRequired(() => GroupsChanged(args));
+			_container.Dispatcher.DispatchIfRequired((Collection: this, Args: args), static state => state.Collection.GroupsChanged(state.Args));
 		}
 
 		void GroupsChanged(NotifyCollectionChangedEventArgs args)

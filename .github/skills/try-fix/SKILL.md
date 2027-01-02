@@ -343,7 +343,7 @@ This step runs BEFORE testing so you can catch design flaws before spending time
 3. **Walk your diff against the rules:**
    - For each Overarching Principle → does your diff violate it?
    - For each routed dimension → walk every CHECK rule against the relevant hunks
-   - Always-Active dimensions (Logic and Correctness, Regression Prevention, Complexity Reduction) → apply regardless of file paths
+   - Always-Active dimensions (Logic and Correctness, Regression Prevention) → apply regardless of file paths
    - Be honest. If unsure, flag it.
 
 4. **Write findings to `$OUTPUT_DIR/reviewer-findings.json`.** Always write the file, even when there are zero findings. Use the same JSON format as the `@maui-expert-reviewer` agent (matches the GitHub Pull Request Review API):

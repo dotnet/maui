@@ -10,6 +10,7 @@ using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.DeviceTests.TestCases;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
@@ -96,8 +97,93 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 		}
 
+		[Theory]
+		[InlineData(false)]
+#if IOS || MACCATALYST
+		[InlineData(true)]
+#endif
+		public async Task BoundToolbarGroupUpdatesNativeOverflow(bool useShell)
+		{
+			SetupBuilder();
+			var source = new Entry { Text = "edit" };
+			var first = new ToolbarItem { Text = "Edit", Order = ToolbarItemOrder.Secondary, Group = "edit" };
+			var primary = new ToolbarItem { Text = "Primary", Order = ToolbarItemOrder.Primary, Priority = 1, Group = "edit" };
+			var hidden = new ToolbarItem { Text = "Hidden", Order = ToolbarItemOrder.Secondary, Priority = 2, IsVisible = false, Group = "edit" };
+			var second = new ToolbarItem { Text = "Share", Order = ToolbarItemOrder.Secondary, Priority = 3 };
+			second.SetBinding(ToolbarItem.GroupProperty, static (Entry entry) => entry.Text, source: source);
+			var page = new ContentPage { ToolbarItems = { first, primary, hidden, second } };
+			Page rootPage = useShell
+				? new Shell { CurrentItem = page, FlyoutBehavior = FlyoutBehavior.Disabled }
+				: new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(rootPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				Assert.Equal("edit", second.Group);
+				await ExpectGroups(false, "Matching initial groups did not produce a single overflow section.");
+
+				source.Text = "share";
+				Assert.Equal("share", second.Group);
+				await ExpectGroups(true, "Changing the bound group did not split the two secondary actions.");
+
+				source.Text = "edit";
+				Assert.Equal("edit", second.Group);
+				await ExpectGroups(false, "Matching bound groups did not merge the two secondary actions.");
+
+				var mergedOverflow = GetNativeOverflowIdentity(handler);
+				primary.Group = "primary";
+				// Let any queued native toolbar update run before asserting the menu is unchanged.
+				await page.Dispatcher.DispatchAsync(() => { });
+				await ExpectGroups(false, "Changing a primary group affected the secondary actions.");
+				Assert.Equal(mergedOverflow, GetNativeOverflowIdentity(handler));
+
+				hidden.Group = "hidden";
+				await page.Dispatcher.DispatchAsync(() => { });
+				await ExpectGroups(false, "Changing a hidden group affected the secondary actions.");
+				Assert.Equal(mergedOverflow, GetNativeOverflowIdentity(handler));
+
+				source.Text = "share";
+				await ExpectGroups(true, "Changing the bound group did not split the two secondary actions again.");
+
+				async Task ExpectGroups(bool split, string message)
+				{
+					if (await Wait(() => NativeToolbarGroupsMatch(handler, first.Text, second.Text, split)))
+						return;
+
+#if ANDROID || IOS || MACCATALYST
+					message += $" Native overflow: {DescribeNativeOverflow(handler)}.";
+#endif
+					Assert.Fail(message);
+				}
+			});
+		}
 
 #if !IOS && !MACCATALYST
+		[Theory]
+		[InlineData(ToolbarItemOrder.Primary)]
+		[InlineData(ToolbarItemOrder.Secondary)]
+		public async Task BoundToolbarItemVisibilityUpdatesNativeCommands(ToolbarItemOrder order)
+		{
+			SetupBuilder();
+			var source = new Switch();
+			var toggled = new ToolbarItem { Text = "Toggled", Priority = 0, Order = order };
+			var neighbor = new ToolbarItem { Text = "Neighbor", Priority = 1, Order = order };
+			toggled.SetBinding(ToolbarItem.IsVisibleProperty, nameof(Switch.IsToggled));
+			var page = new ContentPage { BindingContext = source, ToolbarItems = { toggled, neighbor } };
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(page)), handler =>
+			{
+				ToolbarItemsMatch(handler, neighbor);
+				source.IsToggled = true;
+				ToolbarItemsMatch(handler, toggled, neighbor);
+				source.IsToggled = false;
+				ToolbarItemsMatch(handler, neighbor);
+				source.IsToggled = true;
+				ToolbarItemsMatch(handler, toggled, neighbor);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact(DisplayName = "Toolbar Items Map Correctly")]
 		public async Task ToolbarItemsMapCorrectly()
 		{

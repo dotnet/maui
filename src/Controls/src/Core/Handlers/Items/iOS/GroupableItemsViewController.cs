@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Use the BindableProperty here (instead of _isGroupingEnabled) because the cached value might not be set yet
 			if (ItemsView.IsGrouped)
 			{
-				return ItemsSourceFactory.CreateGrouped(ItemsView.ItemsSource, this);
+				return ItemsSourceFactory.CreateGrouped(ItemsView.ItemsSource, this, ItemsView.IsItemTapEnabled);
 			}
 
 			return base.CreateItemsViewSource();
@@ -100,7 +100,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateDefaultSupplementaryView(DefaultCell cell, NSString elementKind, NSIndexPath indexPath)
 		{
-			cell.Label.Text = ItemsSource.Group(indexPath).ToString();
+			UpdateDefaultSupplementaryView(cell, ItemsSource.Group(indexPath));
+		}
+
+		void UpdateDefaultSupplementaryView(DefaultCell cell, object group)
+		{
+			cell.Label.Text = group.ToString();
 
 			if (cell is ItemsViewCell)
 			{
@@ -110,11 +115,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateTemplatedSupplementaryView(TemplatedCell cell, NSString elementKind, NSIndexPath indexPath)
 		{
+			UpdateTemplatedSupplementaryView(cell, elementKind, ItemsSource.Group(indexPath));
+		}
+
+		void UpdateTemplatedSupplementaryView(TemplatedCell cell, NSString elementKind, object bindingContext)
+		{
 			DataTemplate template = elementKind == UICollectionElementKindSectionKey.Header
 				? ItemsView.GroupHeaderTemplate
 				: ItemsView.GroupFooterTemplate;
-
-			var bindingContext = ItemsSource.Group(indexPath);
 
 			cell.Bind(template, bindingContext, ItemsView);
 
@@ -124,14 +132,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		string DetermineViewReuseId(NSString elementKind)
+		// Returns the registered static reuse id instance, so measuring and dequeuing don't marshal a new NSString per call.
+		internal NSString DetermineViewReuseId(NSString elementKind)
 		{
 			return DetermineViewReuseId(elementKind == UICollectionElementKindSectionKey.Header
 				? ItemsView.GroupHeaderTemplate
 				: ItemsView.GroupFooterTemplate);
 		}
 
-		string DetermineViewReuseId(DataTemplate template)
+		NSString DetermineViewReuseId(DataTemplate template)
 		{
 			if (template == null)
 			{
@@ -260,7 +269,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return CGSize.Empty;
 			}
 
-			UpdateTemplatedSupplementaryView(_measurementCellTemplated, elementKind, NSIndexPath.FromItemSection(0, section));
+			UpdateTemplatedSupplementaryView(_measurementCellTemplated, elementKind, GetGroupForMeasurement(section));
 			return _measurementCellTemplated.Measure();
 		}
 
@@ -283,13 +292,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return CGSize.Empty;
 			}
 
-			UpdateDefaultSupplementaryView(_measurementCellDefault, elementKind, NSIndexPath.FromItemSection(0, section));
+			UpdateDefaultSupplementaryView(_measurementCellDefault, GetGroupForMeasurement(section));
 			return _measurementCellDefault.Measure();
 		}
 
 		CGSize MeasureSupplementaryView(NSString elementKind, nint section)
 		{
-			var reuseId = (NSString)DetermineViewReuseId(elementKind);
+			var reuseId = DetermineViewReuseId(elementKind);
 
 			if (reuseId == HorizontalDefaultSupplementalView.ReuseId
 				|| reuseId == VerticalDefaultSupplementalView.ReuseId)
@@ -299,6 +308,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			return MeasureTemplatedSupplementaryCell(elementKind, section, reuseId);
 		}
+
+		// The built-in grouped source can look the group up by section, so measuring doesn't create an NSIndexPath.
+		// Other sources (e.g. from an overridden CreateItemsViewSource) still get the same index path as before.
+		object GetGroupForMeasurement(nint section) =>
+			ItemsSource is ObservableGroupedSource groupedSource
+				? groupedSource.Group(section)
+				: ItemsSource.Group(NSIndexPath.FromItemSection(0, section));
 
 		// end of iOS 10 workaround stuff
 	}

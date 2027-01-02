@@ -14,6 +14,30 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 	public class Android_Permissions_Tests
 	{
 		[Fact]
+		public void IsDeclaredInManifestIsCaseInsensitiveAndStableAcrossCalls()
+		{
+			const string declared = "ANDROID.PERMISSION.ACCESS_NETWORK_STATE";
+			const string undeclared = "Microsoft.Maui.Essentials.DeviceTests.UndeclaredPermission";
+
+			for (int i = 0; i < 3; i++)
+			{
+				Assert.True(Permissions.IsDeclaredInManifest(declared));
+				Assert.False(Permissions.IsDeclaredInManifest(undeclared));
+			}
+		}
+
+		[Fact]
+		public void EnsureDeclaredSucceedsRepeatedlyAndKeepsThrowingForUndeclaredPermissions()
+		{
+			for (int i = 0; i < 3; i++)
+			{
+				Permissions.EnsureDeclared<Permissions.NetworkState>();
+				Permissions.EnsureDeclared<Permissions.Vibrate>();
+				Assert.Throws<PermissionException>(() => Permissions.EnsureDeclared<UndeclaredPermission>());
+			}
+		}
+
+		[Fact]
 		public async Task RequestAsync_FromBackgroundThread_ThrowsPermissionException()
 		{
 			var initialPendingRequestCount = GetPendingRequestCount();
@@ -113,40 +137,10 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 				Task.FromResult(PermissionStatus.Denied);
 		}
 
-		class TestLocationPermission(bool declaresFineLocation, bool grantsFineLocation, bool? grantsCamera = null) : Permissions.LocationWhenInUse
+		public class UndeclaredPermission : Permissions.BasePlatformPermission
 		{
-			public int RequestCount { get; private set; }
-			public string[] RequestedPermissions { get; private set; } = [];
-
 			public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
-				grantsCamera.HasValue ? [.. base.RequiredPermissions, (Manifest.Permission.Camera, true)] : base.RequiredPermissions;
-
-			internal override bool IsFineLocationDeclared() => declaresFineLocation;
-
-			protected override PermissionStatus DoCheck(string androidPermission) =>
-				Array.IndexOf(RequestedPermissions, androidPermission) >= 0 && IsGranted(androidPermission)
-					? PermissionStatus.Granted : PermissionStatus.Denied;
-
-			protected override Task<Permissions.PermissionResult> DoRequest(string[] permissions)
-			{
-				RequestedPermissions = permissions;
-				RequestCount++;
-				if (grantsCamera.HasValue)
-				{
-					permissions = (string[])permissions.Clone();
-					Array.Reverse(permissions, 1, permissions.Length - 1);
-				}
-				var grants = Array.ConvertAll(permissions, p => IsGranted(p) ? AndroidPermission.Granted : AndroidPermission.Denied);
-				return Task.FromResult(new Permissions.PermissionResult(permissions, grants));
-			}
-
-			bool IsGranted(string permission) => permission switch
-			{
-				Manifest.Permission.AccessCoarseLocation => true,
-				Manifest.Permission.AccessFineLocation => grantsFineLocation,
-				Manifest.Permission.Camera => grantsCamera == true,
-				_ => false
-			};
+				[("Microsoft.Maui.Essentials.DeviceTests.UndeclaredPermission", false)];
 		}
 	}
 

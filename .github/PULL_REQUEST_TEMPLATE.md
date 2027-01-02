@@ -1,6 +1,6 @@
 <!--
 Open .NET 11 fix PRs against net11 for review; target main for next-major features.
-After approval, a maintainer manually retargets the fix PR to the active inflight
+After approval, a maintainer manually retargets the fix PR to the active candidate
 branch and merges it directly there. Do not merge individual fixes into net11.
 Bots must not retarget or merge. Candidate integration into net11 and release/*
 changes are separate, explicitly coordinated release work.
@@ -17,7 +17,7 @@ changes are separate, explicitly coordinated release work.
 - [ ] I selected the applicable base branch using the [contribution guide](https://github.com/dotnet/maui/blob/main/.github/CONTRIBUTING.md#choose-your-pr-base-before-starting).
 
 For .NET 11 fixes, only a maintainer retargets the approved PR to the active
-inflight lane and merges it after CI validates that final base. Do not merge
+candidate lane and merges it after CI validates that final base. Do not merge
 individual fixes directly into `net11`; agents must not retarget or merge.
 
 ### Description of Change
@@ -30,9 +30,32 @@ individual fixes directly into `net11`; agents must not retarget or merge.
 
 Fixes #
 
+### Before / After Visual Comparison
+
+<!--
+REQUIRED. PRs without this comparison will not be accepted. This applies whether
+the change was written by hand or with an AI assistant: it proves that you ran
+the scenario and looked at the result yourself.
+
+- Record the same repro on the same device, simulator or emulator before and
+  after the fix.
+- Prefer videos (drag .mp4/.mov files into this box). Use screenshots only when
+  a video is not possible.
+- Add a row for every platform you changed or tested.
+- There are no exceptions and "N/A" is not accepted. If the change has no UI,
+  capture the observable before and after behavior instead (for example the
+  app, terminal, build or test output).
+-->
+
+| Platform / device | Before | After |
+| --- | --- | --- |
+| e.g. iOS 18 iPhone 16 simulator | <!-- video or screenshot --> | <!-- video or screenshot --> |
+
+- [ ] I personally reproduced the issue before the change and verified the fix after it, on the platforms listed above.
+
 ### Let AI finish this PR
 
-- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.** Maintainers still decide whether it is merged. For PRs from forks, the agent opens a follow-up PR that keeps your commits.
+- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.** Maintainers still decide whether it is merged. For PRs from forks, keep "Allow edits by maintainers" on so the agent can push to your branch; otherwise it opens a follow-up PR that keeps your commits.
 
 <!--
 Verify the target branch follows the release workflow in docs/ReleaseBranchWorkflow.md.

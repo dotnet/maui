@@ -62,6 +62,25 @@ jobs:
           if ($env:HEAD_SHA) { $arguments.HeadSha = $env:HEAD_SHA }
           ./.github/scripts/Update-RunTestsResults.ps1 @arguments
 
+      - name: Continue the readiness gate
+        # autopilot-readiness.yml labels green runs and sends failures to AI triage.
+        if: steps.update.outputs.finished_prs != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FINISHED_PRS: ${{ steps.update.outputs.finished_prs }}
+        with:
+          retries: 3
+          script: |
+            for (const value of process.env.FINISHED_PRS.split(',')) {
+              const number = Number(value);
+              if (!Number.isSafeInteger(number) || number < 1) continue;
+              const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
+              if (!labels.some(l => l.name === 's/readiness-testing')) continue;
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'autopilot-readiness.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } })
+                .catch(e => core.warning(`#${number}: could not continue the readiness gate: ${e.message}`));
+            }
+
       - name: Continue maui-expert-autopilot
         # A finished run-tests comment is maui-expert-autopilot's cue: fix failing tests, or finish.
         if: steps.update.outputs.finished_prs != ''
@@ -69,14 +88,29 @@ jobs:
         env:
           FINISHED_PRS: ${{ steps.update.outputs.finished_prs }}
         with:
+          retries: 3
           script: |
             for (const value of process.env.FINISHED_PRS.split(',')) {
               const number = Number(value);
               if (!Number.isSafeInteger(number) || number < 1) continue;
               const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
+              // A loop that finished as ready (or fix-tests as tests fixed) is reopened when tests on the current head fail:
+              // Autopilot fixes them, in the mode it finished in.
+              const finished = labels.find(l => ['s/autopilot-waiting-for-maintainer-review', 's/autopilot-tests-fixed'].includes(l.name))?.name;
+              if (finished && !labels.some(l => l.name === 's/autopilot-running')) {
+                const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+                const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
+                const tests = comments.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${pr.head.sha} -->`)).pop();
+                if (pr.state === 'open' && (tests?.body || '').includes('<!-- run-tests-result: FAILED -->')) {
+                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: finished }).catch(() => {});
+                  await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-running'] });
+                  labels.push({ name: 's/autopilot-running' });
+                  core.info(`#${number}: tests failed after the loop finished; reopening it to fix them.`);
+                }
+              }
               if (!labels.some(l => l.name === 's/autopilot-running')) {
                 // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-                for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+                for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name) && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-tests-fixed', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
                 continue;
               }
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',

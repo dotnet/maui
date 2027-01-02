@@ -1,9 +1,11 @@
 #nullable enable
 
 using System;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Reflection.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Hosting;
@@ -37,13 +39,7 @@ namespace Microsoft.Maui.Controls
 
 			if (RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported)
 			{
-#if NET8_0
-#pragma warning disable IL2026 // FeatureGuardAttribute is not supported on .NET 8
-#endif
 				if (TryConvertUsingImplicitCastOperator(value, targetType, out convertedValue))
-#if NET8_0
-#pragma warning restore IL2026 // FeatureGuardAttribute is not supported on .NET 8
-#endif
 				{
 					return true;
 				}
@@ -80,11 +76,9 @@ namespace Microsoft.Maui.Controls
 			"Consider adding a custom TypeConverter that can perform the conversion instead.")]
 		private static bool TryConvertUsingImplicitCastOperator(object value, Type targetType, [NotNullWhen(true)] out object? result)
 		{
-			Type valueType = value.GetType();
-			MethodInfo? opImplicit = GetImplicitConversionOperator(valueType, fromType: valueType, toType: targetType)
-										?? GetImplicitConversionOperator(targetType, fromType: valueType, toType: targetType);
+			ImplicitCastOperator? opImplicit = GetImplicitCastOperator(value.GetType(), targetType);
 
-			object? convertedValue = opImplicit?.Invoke(null, new[] { value });
+			object? convertedValue = opImplicit?.Invoke(value);
 			if (convertedValue is not null)
 			{
 				result = convertedValue;
@@ -93,6 +87,38 @@ namespace Microsoft.Maui.Controls
 
 			result = null;
 			return false;
+		}
+
+		// Negative results are cached as null. The lookup depends only on the two types, so the cache
+		// is bypassed while metadata updates (hot reload) can add operators to existing types.
+		internal static readonly ConcurrentDictionary<(Type ValueType, Type TargetType), ImplicitCastOperator?> s_implicitCastOperators = new();
+
+		[RequiresUnreferencedCode("The method looks for op_Implicit methods using reflection. " +
+			"We cannot guarantee that the method is preserved when the code is trimmed.")]
+		internal static ImplicitCastOperator? GetImplicitCastOperator(Type valueType, Type targetType)
+		{
+			// A dictionary key would keep collectible types (including constructed types) alive.
+			if (MetadataUpdater.IsSupported || valueType.IsCollectible || targetType.IsCollectible)
+			{
+				return FindImplicitCastOperator(valueType, targetType);
+			}
+
+			if (!s_implicitCastOperators.TryGetValue((valueType, targetType), out var opImplicit))
+			{
+				opImplicit = s_implicitCastOperators.GetOrAdd((valueType, targetType), FindImplicitCastOperator(valueType, targetType));
+			}
+
+			return opImplicit;
+		}
+
+		[RequiresUnreferencedCode("The method looks for op_Implicit methods using reflection. " +
+			"We cannot guarantee that the method is preserved when the code is trimmed.")]
+		private static ImplicitCastOperator? FindImplicitCastOperator(Type valueType, Type targetType)
+		{
+			MethodInfo? opImplicit = GetImplicitConversionOperator(valueType, fromType: valueType, toType: targetType)
+										?? GetImplicitConversionOperator(targetType, fromType: valueType, toType: targetType);
+
+			return opImplicit is null ? null : new ImplicitCastOperator(opImplicit);
 
 			[RequiresUnreferencedCode("The method looks for op_Implicit methods using reflection. " +
 				"We cannot guarantee that the method is preserved when the code is trimmed.")]
@@ -152,6 +178,32 @@ namespace Microsoft.Maui.Controls
 
 			static bool HasSuitableReturnType(MethodInfo method, Type toType)
 				=> toType.IsAssignableFrom(method.ReturnType);
+		}
+
+		internal sealed class ImplicitCastOperator
+		{
+			readonly MethodInvoker _invoker;
+
+			public ImplicitCastOperator(MethodInfo method)
+			{
+				Method = method;
+				_invoker = MethodInvoker.Create(method);
+			}
+
+			public MethodInfo Method { get; }
+
+			public object? Invoke(object value)
+			{
+				try
+				{
+					return _invoker.Invoke(null, value);
+				}
+				catch (Exception ex)
+				{
+					// MethodInvoker does not wrap exceptions; keep the MethodInfo.Invoke behavior.
+					throw new TargetInvocationException(ex);
+				}
+			}
 		}
 
 		private static void WarnIfImplicitOperatorIsAvailable(object value, Type targetType)

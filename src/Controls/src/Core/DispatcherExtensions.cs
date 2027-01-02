@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Dispatching;
@@ -47,6 +47,19 @@ namespace Microsoft.Maui.Controls
 			throw new InvalidOperationException("BindableObject was not instantiated on a thread with a dispatcher nor does the current application have a dispatcher.");
 		}
 
+		/// <summary>Like <see cref="FindDispatcher"/>, but returns <see langword="null"/> instead of throwing.</summary>
+		public static IDispatcher? TryFindDispatcher(this BindableObject? bindableObject)
+		{
+			try
+			{
+				return bindableObject.FindDispatcher();
+			}
+			catch (InvalidOperationException)
+			{
+				return null;
+			}
+		}
+
 		public static void DispatchIfRequired(this IDispatcher? dispatcher, Action action)
 		{
 			dispatcher = EnsureDispatcher(dispatcher);
@@ -58,6 +71,22 @@ namespace Microsoft.Maui.Controls
 			{
 				action();
 			}
+		}
+
+		public static void DispatchIfRequired<TState>(this IDispatcher? dispatcher, TState state, Action<TState> action)
+		{
+			dispatcher = EnsureDispatcher(dispatcher);
+			if (dispatcher.IsDispatchRequired)
+			{
+				Dispatch(dispatcher, state, action);
+			}
+			else
+			{
+				action(state);
+			}
+
+			// The closure is created in its own method: a lambda that captures the parameters would allocate on every call.
+			static void Dispatch(IDispatcher dispatcher, TState state, Action<TState> action) => dispatcher.Dispatch(() => action(state));
 		}
 
 		public static Task DispatchIfRequiredAsync(this IDispatcher? dispatcher, Action action)

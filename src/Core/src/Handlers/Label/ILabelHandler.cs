@@ -1,10 +1,10 @@
 ﻿#if __IOS__ || MACCATALYST
 using PlatformView = Microsoft.Maui.Platform.MauiLabel;
 #elif MONOANDROID
-using PlatformView = AndroidX.AppCompat.Widget.AppCompatTextView;
+using PlatformView = Android.Widget.TextView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TextBlock;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS)
+#elif !PLATFORM || !IOS
 using PlatformView = System.Object;
 #endif
 

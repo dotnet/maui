@@ -77,10 +77,11 @@ namespace Microsoft.Maui
 		/// For internal use by the .NET MAUI platform.
 		/// Raised when a WebView process ends unexpectedly.
 		/// </summary>
-#if NETSTANDARD2_0
-		void ProcessTerminated(WebProcessTerminatedEventArgs args);
-#else
 		void ProcessTerminated(WebProcessTerminatedEventArgs args) { }
-#endif
+	}
+
+	internal interface IWebViewSourceChangeState
+	{
+		(int Count, bool ClearsSource)? QueuedSourceChanges { get; }
 	}
 }

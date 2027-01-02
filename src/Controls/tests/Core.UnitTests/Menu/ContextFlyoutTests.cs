@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.UnitTests;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests.Menu
@@ -67,58 +68,108 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Menu
 			Assert.Same(bc, menuFlyoutItem.BindingContext);
 		}
 
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ContentViewContextFlyoutCommandBindingSurvivesContentOrTemplateChange(bool useControlTemplate)
+		[Fact]
+		public void ShowNullTargetThrows()
 		{
-			var contentView = new ContentView();
-			var menuItem = new MenuFlyoutItem();
-			var initialContext = new { Command = new Command(() => { }) };
-			menuItem.SetBinding(MenuItem.CommandProperty, nameof(initialContext.Command));
-			FlyoutBase.SetContextFlyout(contentView, new MenuFlyout { menuItem });
-			contentView.BindingContext = initialContext;
-			Assert.Same(initialContext.Command, menuItem.Command);
-
-			if (useControlTemplate)
-				contentView.ControlTemplate = new ControlTemplate(() => new Label());
-			else
-				contentView.Content = new Label();
-
-			Assert.Same(initialContext.Command, menuItem.Command);
-
-			var updatedContext = new { Command = new Command(() => { }) };
-			contentView.BindingContext = updatedContext;
-			Assert.Same(updatedContext.Command, menuItem.Command);
+			Assert.Throws<ArgumentNullException>(() => FlyoutBase.ShowContextFlyout(null!));
 		}
 
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void ContentViewCanClearContextFlyoutDuringChildRemoval(bool useControlTemplate)
+		public void ShowMissingOrEmptyMenuThrowsBeforeDispatch(bool attachEmptyMenu)
 		{
-			var contentView = new ContentView();
-			var flyout = new MenuFlyout();
-			var oldContent = new Label();
-			var newContent = new Label();
-			FlyoutBase.SetContextFlyout(contentView, flyout);
-			contentView.Content = oldContent;
+			var target = new Button();
+			if (attachEmptyMenu)
+				FlyoutBase.SetContextFlyout(target, new MenuFlyout());
 
-			contentView.ChildRemoved += (_, args) =>
+			int requests = 0;
+			var commands = new CommandMapper<IView, IViewHandler>(ViewHandler.ViewCommandMapper)
 			{
-				if (args.Element == oldContent)
-					FlyoutBase.SetContextFlyout(contentView, null);
+				[ViewHandler.ShowContextFlyoutCommandKey] = (_, _, _) => requests++
 			};
+			target.Handler = new HandlerStub(new PropertyMapper<IView>(), commands);
 
-			if (useControlTemplate)
-				contentView.ControlTemplate = new ControlTemplate(() => newContent);
-			else
-				contentView.Content = newContent;
+			Assert.Throws<InvalidOperationException>(() => FlyoutBase.ShowContextFlyout(target));
+			Assert.Equal(0, requests);
+		}
 
-			Assert.Null(FlyoutBase.GetContextFlyout(contentView));
-			Assert.Null(flyout.Parent);
-			Assert.Null(oldContent.Parent);
-			Assert.Same(newContent, Assert.Single(contentView.LogicalChildrenInternal));
+		[Fact]
+		public void ShowDisconnectedTargetThrows()
+		{
+			Assert.Throws<InvalidOperationException>(() => FlyoutBase.ShowContextFlyout(CreateTarget()));
+		}
+
+		[Theory]
+		[InlineData(false, false, true)]
+		[InlineData(true, true, true)]
+		[InlineData(true, false, false)]
+		public void ShowNoninteractiveTargetThrows(bool enabled, bool transparent, bool visible)
+		{
+			var target = CreateTarget();
+			target.IsEnabled = enabled;
+			target.InputTransparent = transparent;
+			target.IsVisible = visible;
+			target.Handler = new HandlerStub();
+			Assert.Throws<InvalidOperationException>(() => FlyoutBase.ShowContextFlyout(target));
+		}
+
+		[Fact]
+		public void ShowOnWrongThreadThrows()
+		{
+			bool isInvokeRequired = false;
+			DispatcherProviderStubOptions.IsInvokeRequired = () => isInvokeRequired;
+			try
+			{
+				var target = CreateTarget();
+				target.Handler = new HandlerStub();
+				isInvokeRequired = true;
+				Assert.Throws<InvalidOperationException>(() => FlyoutBase.ShowContextFlyout(target));
+			}
+			finally
+			{
+				DispatcherProviderStubOptions.IsInvokeRequired = null;
+			}
+		}
+
+		[Fact]
+		public void ShowUsesTargetCommandMapper()
+		{
+			var target = CreateTarget();
+			int requests = 0;
+			var commands = new CommandMapper<IView, IViewHandler>(ViewHandler.ViewCommandMapper)
+			{
+				[ViewHandler.ShowContextFlyoutCommandKey] = (handler, view, args) =>
+				{
+					Assert.Same(target, view);
+					Assert.Same(target.Handler, handler);
+					Assert.Null(args);
+					requests++;
+				}
+			};
+			target.Handler = new HandlerStub(new PropertyMapper<IView>(), commands);
+
+			FlyoutBase.ShowContextFlyout(target);
+
+			Assert.Equal(1, requests);
+		}
+
+		[Fact]
+		public void ShowOnUnsupportedPlatformThrows()
+		{
+			var target = CreateTarget();
+			target.Handler = new HandlerStub();
+			Assert.Throws<PlatformNotSupportedException>(() => FlyoutBase.ShowContextFlyout(target));
+		}
+
+		static Button CreateTarget()
+		{
+			var target = new Button();
+			FlyoutBase.SetContextFlyout(target, new MenuFlyout
+			{
+				new MenuFlyoutItem { Text = "Action" }
+			});
+			return target;
 		}
 
 		protected override int GetIndex(ContextFlyoutItemHandlerUpdate handlerUpdate)

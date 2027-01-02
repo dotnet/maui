@@ -85,6 +85,8 @@ concurrency:
   cancel-in-progress: false
 
 timeout-minutes: 20
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 steps:
   - name: Gate — skip if no test source files in diff

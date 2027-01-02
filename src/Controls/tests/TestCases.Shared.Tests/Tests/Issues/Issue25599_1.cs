@@ -1,5 +1,4 @@
-﻿#if TEST_FAILS_ON_WINDOWS && TEST_FAILS_ON_ANDROID // Clicking an already selected tab does not trigger navigation events on Windows or Android
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
 
@@ -16,13 +15,19 @@ public class Issue25599_1 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 	public void VerifyNavigatingEventOnTabReselection()
 	{
-		App.WaitForElement("PushButton");
+		App.WaitForElement("ReselectionHome");
+		App.WaitForElementTillPageNavigationSettled("ReselectionSettingsTab");
+		App.Tap("ReselectionSettingsTab");
+		App.WaitForElement("PushButton", timeoutMessage: "Selecting Settings should show its root page.");
 		App.Tap("PushButton");
-		App.WaitForElement("PopButton");
-		App.TapTab("Home");
-		var currentLabel = App.WaitForElement("MainPageNavigatingCurrentLabel");
-		var targetLabel = App.WaitForElement("MainPageNavigatingTargetLabel");
-		Assert.That(currentLabel.GetText(), Is.Not.EqualTo(targetLabel.GetText()));
+		App.WaitForElement("SecondReselectionDetail", timeoutMessage: "Pushing detail pages should show the second detail.");
+		App.WaitForElementTillPageNavigationSettled("ReselectionSettingsTab");
+		App.Tap("ReselectionSettingsTab");
+		App.WaitForElement("PushButton", timeoutMessage: "Reselecting Settings should return to its root page.");
+		Assert.That(App.WaitForTextEqualToElement("ReselectionProposal",
+			"1: //SettingsPage/FirstReselectionRoute/SecondReselectionRoute -> //SettingsPage"),
+			Is.True, "The active Settings tap should propose one navigation from the deepest page to its root.");
+		Assert.That(App.WaitForTextEqualToElement("ReselectionResult", "1: PopToRoot, stack 1"),
+			Is.True, "Reselecting Settings should report exactly one pop to root and leave only the root on its stack.");
 	}
 }
-#endif

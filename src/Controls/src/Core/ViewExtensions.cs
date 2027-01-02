@@ -529,9 +529,13 @@ namespace Microsoft.Maui.Controls
 			if (element is Maui.IElement fe && fe.Handler?.MauiContext != null)
 				return fe.Handler.MauiContext;
 
-			foreach (var parent in element.GetParentsPath())
+			// Same walk as GetParentsPath, without allocating an iterator; this runs for the
+			// default font size of every font element, among others.
+			Element current = element;
+			while (!Application.IsApplicationOrNull(current.RealParent))
 			{
-				if (parent is Maui.IElement parentView && parentView.Handler?.MauiContext != null)
+				current = current.RealParent;
+				if (current is Maui.IElement parentView && parentView.Handler?.MauiContext != null)
 					return parentView.Handler.MauiContext;
 			}
 
@@ -567,9 +571,12 @@ namespace Microsoft.Maui.Controls
 			if (includeThis && element is T view)
 				return view;
 
-			foreach (var parent in element.GetParentsPath())
+			// Same walk as GetParentsPath, without allocating an iterator.
+			Element current = element;
+			while (!Application.IsApplicationOrNull(current.RealParent))
 			{
-				if (parent is T parentView)
+				current = current.RealParent;
+				if (current is T parentView)
 					return parentView;
 			}
 

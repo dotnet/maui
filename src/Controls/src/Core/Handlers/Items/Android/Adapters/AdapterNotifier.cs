@@ -48,48 +48,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal bool TryConsumeItemMove(int fromPosition, int toPosition)
-		{
-			if (_pendingItemMove != (fromPosition, toPosition))
-				return false;
-
-			_pendingItemMove = null;
-			return true;
-		}
-
-		public void NotifyItemRangeChanged(IItemsViewSource source, int start, int end) =>
-			NotifyItemRangeChanged(start, end, reconcileGroupBoundaries: false);
-
-		internal void NotifyItemRangeChanged(int start, int count, bool reconcileGroupBoundaries) =>
-			PublishRangeChange(start, count, singleItem: false, reconcileGroupBoundaries);
-
-		void PublishRangeChange(int start, int count, bool singleItem, bool reconcileGroupBoundaries = false)
+		public void NotifyItemRangeChanged(IItemsViewSource source, int start, int count)
 		{
 			if (IsValidAdapter())
-			{
-				var previousChange = _pendingRangeChange;
-				_pendingRangeChange = reconcileGroupBoundaries ? null : (start, count);
-				try
-				{
-					if (singleItem)
-						_adapter.NotifyItemChanged(start);
-					else
-						_adapter.NotifyItemRangeChanged(start, count);
-				}
-				finally
-				{
-					_pendingRangeChange = previousChange;
-				}
-			}
-		}
-
-		internal bool TryConsumeRangeChange(int start, int count)
-		{
-			if (_pendingRangeChange != (start, count))
-				return false;
-
-			_pendingRangeChange = null;
-			return true;
+				_adapter.NotifyItemRangeChanged(start, count);
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count)

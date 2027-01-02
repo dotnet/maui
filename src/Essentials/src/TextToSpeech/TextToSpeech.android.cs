@@ -101,6 +101,27 @@ namespace Microsoft.Maui.Media
 		{
 			await Initialize();
 
+			// Wait for any previous calls to finish up
+			if (tcsUtterances?.Task != null)
+				await tcsUtterances.Task;
+
+			tcsUtterances = new TaskCompletionSource<bool>();
+
+			using var registration = cancelToken.CanBeCanceled
+				? cancelToken.Register(() =>
+				{
+					try
+					{
+						tts?.Stop();
+
+						tcsUtterances?.TrySetResult(true);
+					}
+					catch
+					{
+					}
+				})
+				: default;
+
 			if (!string.IsNullOrWhiteSpace(options?.Locale?.Language))
 			{
 				var language = options.Locale.Language;

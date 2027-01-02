@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using Android.Runtime;
-using Microsoft.Maui.Media;
 using static AndroidX.Activity.Result.Contract.ActivityResultContracts;
 using AndroidUri = Android.Net.Uri;
 
@@ -14,10 +13,10 @@ internal class PickMultipleVisualMediaForResult : ActivityForResultRequest<PickM
 	public static PickMultipleVisualMediaForResult Instance => LazyInstance.Value;
 
 	protected override void OnActivityResultForActiveLaunch(JavaList result)
-		=> MediaPickerRecoveryManager.RecordMultiplePickCallbackResult(ToAndroidUris(result));
+		=> MediaPickerActivityResults.MultiplePickResult(ToAndroidUris(result), isOrphaned: false);
 
 	protected override void OnActivityResultForOrphanedLaunch(JavaList result)
-		=> MediaPickerRecoveryManager.RecoverOrphanedMultiplePickResult(ToAndroidUris(result));
+		=> MediaPickerActivityResults.MultiplePickResult(ToAndroidUris(result), isOrphaned: true);
 
 	static IReadOnlyList<AndroidUri> ToAndroidUris(JavaList result)
 	{

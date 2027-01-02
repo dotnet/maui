@@ -1,5 +1,4 @@
 #nullable enable
-#if !NETSTANDARD
 using System;
 using System.Buffers.Text;
 using System.Collections.Generic;
@@ -226,4 +225,3 @@ static partial class WebAuthn
 		}
 	}
 }
-#endif

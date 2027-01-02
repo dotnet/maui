@@ -7,6 +7,19 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class BorderHandlerTests
 	{
+		[Fact]
+		public Task DisconnectHandlerSkipsDisposedPlatformView()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new BorderStub { Content = new LabelStub() });
+				handler.PlatformView.Dispose();
+				Assert.Equal(IntPtr.Zero, handler.PlatformView.Handle);
+
+				((IElementHandler)handler).DisconnectHandler();
+			});
+		}
+
 		[Theory(DisplayName = "Border render without Stroke")]
 		[InlineData(0xFFFF0000)]
 		[InlineData(0xFF00FF00)]

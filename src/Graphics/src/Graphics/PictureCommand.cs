@@ -199,6 +199,16 @@ namespace Microsoft.Maui.Graphics
 		ConcatenateTransform = 64,
 
 		/// <summary>
+		/// Replaces the current drawing transform.
+		/// </summary>
+		SetTransform = 65,
+
+		/// <summary>
+		/// Restores the canvas' starting transform.
+		/// </summary>
+		ResetTransform = 66,
+
+		/// <summary>
 		/// Sets shadow properties.
 		/// </summary>
 		Shadow = 70,

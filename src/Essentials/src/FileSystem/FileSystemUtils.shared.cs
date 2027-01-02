@@ -57,14 +57,20 @@ namespace Microsoft.Maui.Storage
 
 			// Check for ".." as a path segment, not as a substring,
 			// so that filenames like "foo..bar.js" are not rejected.
-			var segments = relativePath!.Split(new[] { '\\', '/' }, StringSplitOptions.None);
-			foreach (var segment in segments)
+			var remaining = relativePath.AsSpan();
+			while (true)
 			{
-				if (string.Equals(segment, "..", StringComparison.Ordinal))
-					return false;
-			}
+				var separatorIndex = remaining.IndexOfAny('\\', '/');
+				var segment = separatorIndex >= 0 ? remaining.Slice(0, separatorIndex) : remaining;
 
-			return true;
+				if (segment is "..")
+					return false;
+
+				if (separatorIndex < 0)
+					return true;
+
+				remaining = remaining.Slice(separatorIndex + 1);
+			}
 		}
 
 		/// <summary>

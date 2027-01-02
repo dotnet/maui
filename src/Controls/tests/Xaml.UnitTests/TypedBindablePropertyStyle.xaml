@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.TypedBindablePropertyStyle">
+    <ContentPage.Resources>
+        <Style x:Key="ScoreStyle" TargetType="local:TypedBindablePropertyStyleView">
+            <Setter Property="Score" Value="3.5" />
+        </Style>
+    </ContentPage.Resources>
+    <StackLayout>
+        <local:TypedBindablePropertyStyleView x:Name="styled" Style="{StaticResource ScoreStyle}" />
+        <local:TypedBindablePropertyStyleView x:Name="direct" Score="2" />
+    </StackLayout>
+</ContentPage>

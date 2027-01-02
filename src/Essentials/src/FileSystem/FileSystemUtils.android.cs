@@ -439,14 +439,7 @@ namespace Microsoft.Maui.Storage
 				sharedFile = tmpFile;
 			}
 
-			// create the uri, if N use file provider
-			if (OperatingSystem.IsAndroidVersionAtLeast(24))
-			{
-				return FileProvider.GetUriForFile(sharedFile);
-			}
-
-			// use the shared file path created
-			return AndroidUri.FromFile(sharedFile);
+			return FileProvider.GetUriForFile(sharedFile);
 		}
 	}
 }

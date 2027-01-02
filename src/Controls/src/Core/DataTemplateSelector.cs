@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	public abstract class DataTemplateSelector : DataTemplate
 	{
-		Dictionary<Type, DataTemplate> _dataTemplates = new Dictionary<Type, DataTemplate>();
+		Dictionary<Type, DataTemplate> _dataTemplates;
 
 		/// <summary>Returns a <see cref="DataTemplate"/> for the specified item and container.</summary>
 		/// <param name="item">The data object for which to select a template.</param>
@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Controls
 					ListViewCachingStrategy.RecycleElementAndDataTemplate;
 
 			DataTemplate dataTemplate = null;
-			if (recycle && _dataTemplates.TryGetValue(item.GetType(), out dataTemplate))
+			if (recycle && _dataTemplates is not null && _dataTemplates.TryGetValue(item.GetType(), out dataTemplate))
 				return dataTemplate;
 
 			dataTemplate = OnSelectTemplate(item, container);
@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls
 					throw new NotSupportedException(
 						"RecycleElementAndDataTemplate requires DataTemplate activated with ctor taking a type.");
 
-				_dataTemplates[item.GetType()] = dataTemplate;
+				(_dataTemplates ??= new Dictionary<Type, DataTemplate>())[item.GetType()] = dataTemplate;
 			}
 
 			return dataTemplate;

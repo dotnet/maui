@@ -1,0 +1,36 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Maui.Controls.Sample.Pages.EnhancedCssPage"
+             Title="Enhanced CSS">
+
+    <ContentPage.Resources>
+        <!-- Needs <MauiEnhancedCssEnabled>true</MauiEnhancedCssEnabled>, set in Maui.Controls.Sample.csproj. -->
+        <StyleSheet Source="/Resources/Styles/EnhancedCss/app.css" />
+    </ContentPage.Resources>
+
+    <ScrollView>
+        <StackLayout StyleClass="enhanced-css">
+            <Label StyleClass="h1" Text="Enhanced CSS" />
+            <Label StyleClass="text-muted" Text="Variables, @import, @media, pseudo-classes and shorthands. Resize the window or switch to the dark theme." />
+
+            <StackLayout StyleClass="cards">
+                <Border StyleClass="card">
+                    <StackLayout>
+                        <Label Text="Buttons" />
+                        <Label Text="Hover a button, or disable them." />
+                        <Button x:Name="primary" StyleClass="btn,btn-primary" Text="Primary" />
+                        <Button x:Name="danger" StyleClass="btn,btn-danger" Text="Danger" />
+                        <Button x:Name="secondary" StyleClass="btn" Text="Secondary" />
+                    </StackLayout>
+                </Border>
+                <Border StyleClass="card">
+                    <StackLayout>
+                        <Label Text="Options" />
+                        <Label Text="Disabled buttons use the :disabled rule." />
+                        <Switch x:Name="enabled" IsToggled="True" Toggled="OnEnabledToggled" />
+                    </StackLayout>
+                </Border>
+            </StackLayout>
+        </StackLayout>
+    </ScrollView>
+</ContentPage>

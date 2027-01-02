@@ -37,22 +37,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 #if WINDOWS
 		[Fact]
-		public Task PackagingModel_FirstRead_IsCorrectAndDoesNotThrowFirstChanceExceptions() => Utils.OnMainThread(() =>
-		{
-#if UNPACKAGED
-			const AppPackagingModel expected = AppPackagingModel.Unpackaged;
-#else
-			const AppPackagingModel expected = AppPackagingModel.Packaged;
-#endif
-			var app = Assert.IsType<WinUI.App>(UI.Xaml.Application.Current);
-			var (actual, exception) = app.StartupPackaging;
-
-			Assert.Null(exception);
-			Assert.Equal(expected, actual);
-		});
-#endif
-
-		[Fact]
 		public Task App_Theme_Is_Correct() => Utils.OnMainThread(() =>
 		{
 #if __IOS__
@@ -66,72 +50,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.Equal(AppTheme.Unspecified, AppInfo.RequestedTheme);
 #endif
 		});
-
-#if __IOS__
-		[Fact]
-		public Task App_Theme_Uses_Current_Window_Scene_Screen() => Utils.OnMainThread(() =>
-		{
-			// On devices such as iPhone Duo, the window's scene can be on a screen
-			// whose traits differ from UIScreen.MainScreen.
-			var mainStyle = UIScreen.MainScreen.TraitCollection.UserInterfaceStyle;
-			var sceneStyle = mainStyle == UIUserInterfaceStyle.Dark ? UIUserInterfaceStyle.Light : UIUserInterfaceStyle.Dark;
-			var expected = sceneStyle == UIUserInterfaceStyle.Dark ? AppTheme.Dark : AppTheme.Light;
-
-			var screen = new TestScreen(UITraitCollection.FromUserInterfaceStyle(sceneStyle));
-			var window = new TestWindow(new TestWindowScene(screen));
-			var originalManager = WindowStateManager.Default;
-			try
-			{
-				WindowStateManager.SetDefault(new TestWindowStateManager(window));
-
-				Assert.Equal(expected, AppInfo.RequestedTheme);
-			}
-			finally
-			{
-				WindowStateManager.SetDefault(originalManager);
-			}
-		});
-
-		// The default WindowStateManager uses the first application scene. Its window may
-		// belong to a background scene, or be missing when that scene is windowless.
-		[Theory]
-		[InlineData(UISceneActivationState.Background, true)]
-		[InlineData(UISceneActivationState.ForegroundActive, false)]
-		public Task App_Theme_Prefers_Foreground_Scene_With_Window(UISceneActivationState firstState, bool firstHasWindow) => Utils.OnMainThread(() =>
-		{
-			var mainStyle = UIScreen.MainScreen.TraitCollection.UserInterfaceStyle;
-			var foregroundStyle = mainStyle == UIUserInterfaceStyle.Dark ? UIUserInterfaceStyle.Light : UIUserInterfaceStyle.Dark;
-			var expected = foregroundStyle == UIUserInterfaceStyle.Dark ? AppTheme.Dark : AppTheme.Light;
-			var first = new TestWindowScene(new TestScreen(UITraitCollection.FromUserInterfaceStyle(mainStyle)), firstState, firstHasWindow);
-			var foreground = new TestWindowScene(new TestScreen(UITraitCollection.FromUserInterfaceStyle(foregroundStyle)), UISceneActivationState.ForegroundActive, hasWindow: true);
-			var scenes = new[] { first, foreground };
-			var manager = new WindowStateManagerImplementation(() => scenes);
-			Assert.Same(firstHasWindow ? first.Windows[0] : null, manager.GetCurrentUIWindow());
-
-			var originalManager = WindowStateManager.Default;
-			try
-			{
-				WindowStateManager.SetDefault(manager);
-				Assert.Equal(expected, AppInfo.RequestedTheme);
-			}
-			finally
-			{
-				WindowStateManager.SetDefault(originalManager);
-			}
-		});
-
-		sealed class TestWindowStateManager : IWindowStateManager
-		{
-			readonly UIWindow window;
-
-			public TestWindowStateManager(UIWindow window) => this.window = window;
-
-			public void Init(Func<UIViewController> getCurrentUIViewController) { }
-
-			public UIViewController GetCurrentUIViewController() => null;
-
-			public UIWindow GetCurrentUIWindow() => window;
-		}
 
 		// These test doubles are never passed to UIKit, so they don't need native instances.
 		sealed class TestWindow : UIWindow
@@ -201,6 +119,24 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 #else
 			Assert.Equal("1.0", AppInfo.VersionString);
 			Assert.Equal(new Version(1, 0), AppInfo.Version);
+#endif
+		}
+
+		[Fact]
+		public void Repeated_AppInfo_Reads_Are_Stable()
+		{
+			var packageName = AppInfo.PackageName;
+			var name = AppInfo.Name;
+			var firstVersion = AppInfo.Version;
+
+			Assert.Equal(packageName, AppInfo.PackageName);
+			Assert.Equal(name, AppInfo.Name);
+			Assert.Equal(firstVersion, AppInfo.Version);
+#if WINDOWS
+			var publisherName = AppInfoImplementation.PublisherName;
+			Assert.Equal(publisherName, AppInfoImplementation.PublisherName);
+			if (AppInfo.PackagingModel == AppPackagingModel.Unpackaged)
+				Assert.NotSame(firstVersion, AppInfo.Version);
 #endif
 		}
 	}

@@ -1,0 +1,14 @@
+@using Microsoft.Maui.ApplicationModel
+@using Microsoft.Maui.MauiBlazorWebView.DeviceTests.Elements
+@inject BlazorWebViewTests.AppTypeRenderGate Gate
+
+<TestHostApp IncludeSecondBoundary="true" />
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        var release = Gate.Release.Task;
+        await MainThread.InvokeOnMainThreadAsync(Gate.MarkStarted);
+        await release;
+    }
+}

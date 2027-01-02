@@ -17,7 +17,12 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateTextColor(this MauiDatePicker platformDatePicker, IDatePicker datePicker)
 		{
-			platformDatePicker.UpdateTextColor(datePicker.TextColor);
+			var textColor = datePicker.TextColor;
+
+			if (textColor is not null)
+			{
+				PlatformInterop.UpdateEditTextColor(platformDatePicker, textColor.ToPlatform());
+			}
 		}
 
 		public static void UpdateMinimumDate(this MauiDatePicker platformDatePicker, IDatePicker datePicker)
@@ -81,7 +86,12 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateTextColor(this MauiMaterialEditText editText, IDatePicker datePicker)
 		{
-			editText.UpdateTextColor(datePicker.TextColor);
+			var textColor = datePicker.TextColor;
+
+			if (textColor is not null)
+			{
+				PlatformInterop.UpdateEditTextColor(editText, textColor.ToPlatform());
+			}
 		}
 
 		internal static void SetText(this MauiMaterialEditText editText, IDatePicker datePicker)

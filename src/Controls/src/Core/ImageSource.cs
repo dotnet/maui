@@ -12,14 +12,148 @@ namespace Microsoft.Maui.Controls
 	[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 	public abstract partial class ImageSource : Element
 	{
-		readonly SemaphoreSlim _cancellationTokenSourceLock = new(1, 1);
-		CancellationTokenSource _cancellationTokenSource;
+		readonly object _loadLock = new();
+		ImageSourceLoad _load;
 
-		TaskCompletionSource<bool> _completionSource;
+		private protected sealed class ImageSourceLoad
+		{
+			readonly object _lock = new();
+			readonly CancellationTokenSource _cancellation = new();
+			readonly CancellationToken _token;
+			TaskCompletionSource<bool> _cancellationCompletion;
+			bool _cancellationRequested;
+			bool _cancelling;
+			bool _completed;
+			bool _disposed;
 
-		readonly WeakEventManager _weakEventManager = new WeakEventManager();
+			public ImageSourceLoad()
+			{
+				_token = _cancellation.Token;
+			}
 
-		internal readonly MergedStyle _mergedStyle;
+			public CancellationToken Token => _token;
+
+			public void Cancel()
+			{
+				lock (_lock)
+				{
+					if (_cancellationRequested || _completed || _disposed)
+						return;
+
+					_cancellationRequested = true;
+					_cancelling = true;
+				}
+
+				try
+				{
+					_cancellation.Cancel();
+				}
+				finally
+				{
+					bool dispose;
+					lock (_lock)
+					{
+						_cancelling = false;
+						dispose = _completed && !_disposed;
+						_disposed |= dispose;
+					}
+
+					if (dispose)
+						_cancellation.Dispose();
+				}
+			}
+
+			public Task<bool> CancelAndWait()
+			{
+				TaskCompletionSource<bool> completion;
+				lock (_lock)
+				{
+					if (_completed)
+						return Task.FromResult(false);
+
+					completion = _cancellationCompletion;
+					if (completion is not null)
+						return completion.Task;
+
+					_cancellationCompletion = completion =
+						new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				}
+
+				Cancel();
+				return Task.FromResult(false);
+			}
+
+			public void Complete(bool cancelled)
+			{
+				TaskCompletionSource<bool> completion;
+				bool dispose;
+				lock (_lock)
+				{
+					if (_completed)
+						return;
+
+					_completed = true;
+					completion = _cancellationCompletion;
+					dispose = !_cancelling && !_disposed;
+					_disposed |= dispose;
+				}
+
+				completion?.TrySetResult(cancelled);
+				if (dispose)
+					_cancellation.Dispose();
+			}
+		}
+
+		WeakEventManager _weakEventManager;
+
+		// The only subscriber of SourceChanged, while there is no other: an image source usually belongs to one image, and a
+		// weak reference is much smaller than a WeakEventManager. Any other subscription moves it to the manager first, which
+		// keeps the subscriptions in order.
+		WeakReference<IImageElement> _imageElement;
+
+		static readonly Action<object, object, object> s_onImageElementSourceChanged =
+			static (target, sender, args) => ((IImageElement)target).OnImageSourceSourceChanged(sender, (EventArgs)args);
+
+		internal void AddImageElementSourceChanged(IImageElement subscriber)
+		{
+			if (_imageElement is null && _weakEventManager is null)
+			{
+				_imageElement = new WeakReference<IImageElement>(subscriber);
+				return;
+			}
+
+			GetWeakEventManager().AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+		}
+
+		internal void RemoveImageElementSourceChanged(IImageElement subscriber)
+		{
+			if (_imageElement is not null)
+			{
+				if (!_imageElement.TryGetTarget(out var current) || ReferenceEquals(current, subscriber))
+					_imageElement = null;
+				return;
+			}
+
+			_weakEventManager?.RemoveWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+		}
+
+		WeakEventManager GetWeakEventManager()
+		{
+			_weakEventManager ??= new();
+			if (_imageElement is not null)
+			{
+				if (_imageElement.TryGetTarget(out var subscriber))
+					_weakEventManager.AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+				_imageElement = null;
+			}
+
+			return _weakEventManager;
+		}
+
+		// Created on first use: most image sources never get an implicit style.
+		internal MergedStyle _mergedStyle;
+
+		internal MergedStyle MergedStyle => _mergedStyle ??= new MergedStyle(this);
 
 		// Some consumers supply an inherited context without parenting the source.
 		internal interface IBindingContextConsumer { }
@@ -36,7 +170,7 @@ namespace Microsoft.Maui.Controls
 
 		protected ImageSource()
 		{
-			_mergedStyle = new MergedStyle(GetType(), this);
+			MergedStyle.RegisterImplicitStyles(this);
 		}
 
 		/// <summary>
@@ -44,7 +178,7 @@ namespace Microsoft.Maui.Controls
 		/// This method is intended for infrastructure use (e.g., Hot Reload) and should not be used in application code.
 		/// </summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public void InvalidateStyle() => _mergedStyle.Reapply();
+		public void InvalidateStyle() => _mergedStyle?.Reapply();
 
 		/// <summary>Gets a value indicating whether this image source is empty.</summary>
 		public virtual bool IsEmpty => false;
@@ -52,38 +186,20 @@ namespace Microsoft.Maui.Controls
 		public static bool IsNullOrEmpty(ImageSource imageSource) =>
 			imageSource == null || imageSource.IsEmpty;
 
-		private protected CancellationTokenSource CancellationTokenSource
+		internal bool IsLoading
 		{
-			get { return _cancellationTokenSource; }
-			private set
-			{
-				if (_cancellationTokenSource == value)
-					return;
-				_cancellationTokenSource?.Cancel();
-				_cancellationTokenSource = value;
-			}
-		}
-
-		bool IsLoading
-		{
-			get { return _cancellationTokenSource != null; }
+			get { return Volatile.Read(ref _load) != null; }
 		}
 
 		/// <summary>Cancels the pending image load operation, if any.</summary>
 		/// <returns>A task that returns <see langword="true"/> if the cancel succeeded.</returns>
 		public virtual Task<bool> Cancel()
 		{
-			if (!IsLoading)
+			var load = Volatile.Read(ref _load);
+			if (load == null)
 				return Task.FromResult(false);
 
-			TaskCompletionSource<bool> original = Interlocked.CompareExchange(ref _completionSource, new TaskCompletionSource<bool>(), null);
-			if (original is null)
-			{
-				_cancellationTokenSource.Cancel();
-				return Task.FromResult(false);
-			}
-
-			return original.Task;
+			return load.CancelAndWait();
 		}
 
 		/// <summary>Creates an <see cref="ImageSource"/> from the specified file path.</summary>
@@ -142,8 +258,21 @@ namespace Microsoft.Maui.Controls
 
 		public static implicit operator ImageSource(string source)
 		{
-			Uri uri;
-			return Uri.TryCreate(source, UriKind.Absolute, out uri) && uri.Scheme != "file" ? FromUri(uri) : FromFile(source);
+			return FromFileOrUri(source);
+		}
+
+		// Absolute URIs always contain a scheme delimiter. Skipping Uri.TryCreate for plain
+		// file names avoids allocating the UriFormatException it creates internally on failure.
+		// Strings without ':' can only parse as implicit file paths, which are loaded as files anyway.
+		internal static ImageSource FromFileOrUri(string source)
+		{
+			if (source is not null && source.IndexOf(':', StringComparison.Ordinal) >= 0
+				&& Uri.TryCreate(source, UriKind.Absolute, out Uri uri) && uri.Scheme != "file")
+			{
+				return FromUri(uri);
+			}
+
+			return FromFile(source);
 		}
 
 		public static implicit operator ImageSource(Uri uri)
@@ -156,47 +285,102 @@ namespace Microsoft.Maui.Controls
 			return FromUri(uri);
 		}
 
-		private protected async Task OnLoadingCompleted(bool cancelled)
+		private protected Task OnLoadingCompleted(ImageSourceLoad load, bool cancelled)
 		{
-			if (!IsLoading || _completionSource == null)
-				return;
-
-			TaskCompletionSource<bool> tcs = Interlocked.Exchange(ref _completionSource, null);
-			tcs?.SetResult(cancelled);
-
-			await _cancellationTokenSourceLock.WaitAsync();
-			try
+			lock (_loadLock)
 			{
-				CancellationTokenSource = null;
+				if (ReferenceEquals(_load, load))
+					_load = null;
 			}
-			finally
-			{
-				_cancellationTokenSourceLock.Release();
-			}
+
+			load.Complete(cancelled);
+			return Task.CompletedTask;
 		}
 
-		private protected async Task OnLoadingStarted()
+		private protected Task<ImageSourceLoad> OnLoadingStarted()
 		{
-			await _cancellationTokenSourceLock.WaitAsync();
-			try
+			var load = new ImageSourceLoad();
+			ImageSourceLoad previous;
+			lock (_loadLock)
 			{
-				CancellationTokenSource = new CancellationTokenSource();
+				previous = _load;
+				_load = load;
 			}
-			finally
-			{
-				_cancellationTokenSourceLock.Release();
-			}
+
+			previous?.Cancel();
+			return Task.FromResult(load);
+		}
+
+		private protected void CancelLoading()
+		{
+			Volatile.Read(ref _load)?.Cancel();
 		}
 
 		protected void OnSourceChanged()
 		{
-			_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
+			if (_sourceChangeDeferrals > 0)
+			{
+				_hasDeferredSourceChange = true;
+				return;
+			}
+
+			if (_imageElement is not null)
+			{
+				if (!_imageElement.TryGetTarget(out var subscriber))
+				{
+					_imageElement = null;
+					return;
+				}
+
+				try
+				{
+					subscriber.OnImageSourceSourceChanged(this, EventArgs.Empty);
+				}
+				catch (Exception ex)
+				{
+					// Match the exception that a subscription of the WeakEventManager reports.
+					throw new TargetInvocationException(ex);
+				}
+
+				return;
+			}
+
+			_weakEventManager?.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
+		}
+
+		int _sourceChangeDeferrals;
+		bool _hasDeferredSourceChange;
+
+		/// <summary>
+		/// Applies an inherited binding context and raises <see cref="SourceChanged"/> at most once,
+		/// after all the bindings were applied, so that consumers don't load intermediate sources
+		/// (for example the new glyph with the old color) when several bound properties change together.
+		/// </summary>
+		internal static void SetInheritedBindingContextCoalesced(ImageSource source, object context)
+		{
+			source._sourceChangeDeferrals++;
+			try
+			{
+				SetInheritedBindingContext(source, context);
+			}
+			finally
+			{
+				if (--source._sourceChangeDeferrals == 0 && source._hasDeferredSourceChange)
+				{
+					source._hasDeferredSourceChange = false;
+					source.OnSourceChanged();
+				}
+			}
 		}
 
 		internal event EventHandler SourceChanged
 		{
-			add { _weakEventManager.AddEventHandler(value); }
-			remove { _weakEventManager.RemoveEventHandler(value); }
+			add { GetWeakEventManager().AddEventHandler(value); }
+			remove
+			{
+				ArgumentNullException.ThrowIfNull(value, "handler");
+				_weakEventManager?.RemoveEventHandler(value);
+			}
 		}
 	}
 }

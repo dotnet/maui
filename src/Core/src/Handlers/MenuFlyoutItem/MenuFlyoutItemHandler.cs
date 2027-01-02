@@ -7,7 +7,7 @@ using PlatformView = UIKit.UIMenuElement;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.MenuFlyoutItem;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -21,8 +21,12 @@ namespace Microsoft.Maui.Handlers
 #if WINDOWS
 			[nameof(IMenuFlyoutSubItem.Text)] = MapText,
 			[nameof(IMenuFlyoutItem.KeyboardAccelerators)] = MapKeyboardAccelerators,
+			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
+			[nameof(IMenuElement.Source)] = MapSource,
 #endif
-#if MACCATALYST || IOS || WINDOWS
+#if MACCATALYST || IOS
+			// IsDestructive and IsEnabled set native attributes before app IsEnabled and Source mappings customize them.
+			[nameof(IDestructiveMenuElement.IsDestructive)] = MapIsDestructive,
 			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
 			[nameof(IMenuElement.Source)] = MapSource,
 #endif

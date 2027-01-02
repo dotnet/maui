@@ -17,9 +17,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override TItemsViewSource CreateItemsSource()
 		{
-			var source = ItemsSourceFactory.Create(ItemsView, this);
-			RecordCreatedGroupedSource(source);
-			return (TItemsViewSource)source;
+			return (TItemsViewSource)ItemsSourceFactory.Create(ItemsView, this,
+				ItemsView is CollectionView { IsGrouped: false } ? IsComputingLayout : null);
 		}
 
 		public override int GetItemViewType(int position)

@@ -17,7 +17,8 @@
         <Grid x:Name="DefaultAppTitleBar"
             Canvas.ZIndex="1" 
             VerticalAlignment="Stretch"
-            HorizontalAlignment="Stretch">
+            HorizontalAlignment="Stretch"
+            maui:WindowRootViewTitleBar.TitleBar="{Binding}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -27,6 +28,7 @@
                 HorizontalAlignment="Left" 
                 VerticalAlignment="Center"
                 Source="Square44x44Logo.png"
+                Visibility="Collapsed"
                 Width="16" 
                 Height="16"
                 Margin="8,0,0,0"/>
@@ -48,6 +50,7 @@
             VerticalContentAlignment="Stretch"
             Tag="MauiAppTitleBarContainerTemplateDefault"
             ContentTemplateSelector="{StaticResource MauiAppTitleBarTemplateSelector}"
+            maui:WindowRootViewTitleBar.TitleBarContainer="{Binding}"
             x:Name="AppTitleBarContentControl">
         </ContentControl>
     </DataTemplate>

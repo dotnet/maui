@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:BasePage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:views="clr-namespace:Maui.Controls.Sample.Pages.Base"
+    x:Class="Maui.Controls.Sample.Pages.BottomSheetPage">
+    <ScrollView>
+        <VerticalStackLayout Padding="12" Spacing="8">
+            <Label x:Name="SupportLabel" FontAttributes="Bold" />
+            <Label x:Name="FallbackLabel"
+                   IsVisible="False"
+                   Text="This platform has no native bottom sheet. Pages with BottomSheet.IsEnabled are shown as regular modal pages, and the sheet properties have no effect." />
+
+            <Label Text="Detents" Style="{StaticResource Headline}" />
+            <Button Text="Basic sheet" Clicked="OnBasicClicked" />
+            <Button Text="Medium and Large with selected detent" Clicked="OnMediumLargeClicked" />
+            <Button Text="Fraction, height and Large" Clicked="OnCustomDetentsClicked" />
+            <Button Text="Fit content" Clicked="OnFitContentClicked" />
+
+            <Label Text="Appearance and behavior" Style="{StaticResource Headline}" />
+            <Button Text="Sheet options" Clicked="OnOptionsClicked" />
+            <Button Text="Confirm before the user dismisses" Clicked="OnConfirmDismissClicked" />
+
+            <Label Text="Content" Style="{StaticResource Headline}" />
+            <Button Text="NavigationPage in a sheet" Clicked="OnNavigationClicked" />
+            <Button Text="Form with keyboard and list" Clicked="OnFormClicked" />
+            <Button Text="Sheet over sheet" Clicked="OnSheetOverSheetClicked" />
+        </VerticalStackLayout>
+    </ScrollView>
+</views:BasePage>

@@ -37,18 +37,16 @@ namespace Microsoft.Maui.Controls.Platform
 			if (container == null)
 				return;
 
-			if (_subscribedContainer == container)
-				return;
+			// This runs again whenever the gestures are rebuilt, so never register a handler twice.
+			container.PointerPressed -= OnPointerPressed;
+			container.PointerReleased -= OnPointerReleased;
+			container.PointerCanceled -= OnPointerCanceled;
+			container.PointerMoved -= OnPointerMoved;
 
-			UnsubscribeEvents();
-
-			// Controls such as Button mark pointer events as handled internally,
-			// so handledEventsToo is required for the long press to be detected.
-			container.AddHandler(UIElement.PointerPressedEvent, _pointerPressedHandler, true);
-			container.AddHandler(UIElement.PointerReleasedEvent, _pointerReleasedHandler, true);
-			container.AddHandler(UIElement.PointerCanceledEvent, _pointerCanceledHandler, true);
-			container.AddHandler(UIElement.PointerMovedEvent, _pointerMovedHandler, true);
-			_subscribedContainer = container;
+			container.PointerPressed += OnPointerPressed;
+			container.PointerReleased += OnPointerReleased;
+			container.PointerCanceled += OnPointerCanceled;
+			container.PointerMoved += OnPointerMoved;
 		}
 
 		public void UnsubscribeEvents()
@@ -65,7 +63,7 @@ namespace Microsoft.Maui.Controls.Platform
 			CancelTimers();
 		}
 
-		FrameworkElement? GetContainer() => 
+		FrameworkElement? GetContainer() =>
 			(_handler.ContainerView ?? _handler.PlatformView) as FrameworkElement;
 
 		View? GetView() => _handler.VirtualView as View;
@@ -112,7 +110,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (view == null)
 				return;
 
-			var recognizers = view.GestureRecognizers;
+			var recognizers = view.GestureRecognizersOrEmpty;
 			if (recognizers == null)
 				return;
 
@@ -152,7 +150,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void StartTimers(View view, Func<IElement?, MauiPoint?>? getPosition)
 		{
 			// Snapshot recognizers to avoid collection-modified issues in timer callbacks
-			var longPressRecognizers = view.GestureRecognizers.OfType<LongPressGestureRecognizer>().ToList();
+			var longPressRecognizers = view.GestureRecognizersOrEmpty.OfType<LongPressGestureRecognizer>().ToList();
 			if (longPressRecognizers.Count == 0)
 				return;
 

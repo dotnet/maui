@@ -109,10 +109,54 @@
 
   </Target>
 
+  <!--
+    The static web assets SDK creates $(_StaticWebAssetsIntermediateOutputPath) only once per project
+    instance, in ResolveStaticWebAssetsConfiguration. iOS builds paired to a Mac run Clean during the first
+    Build (_VerifyBuildSignature -> _CleanMacBuild), which deletes $(IntermediateOutputPath). If static web
+    assets were configured before that, the directory is gone when the pack files are written, and the
+    build fails with MSB4018 DirectoryNotFoundException.
+    See: https://github.com/dotnet/maui/issues/31369
+  -->
+  <Target Name="_MauiEnsureStaticWebAssetsIntermediateDirectory"
+      BeforeTargets="GenerateStaticWebAssetsPackFiles"
+      Condition="'$(IsPackable)' == 'true' and '$(_StaticWebAssetsIntermediateOutputPath)' != ''">
+    <MakeDir Directories="$(_StaticWebAssetsIntermediateOutputPath)" />
+  </Target>
+
   <Target Name="_RemoveStaticWebAssetsDevelopmentManifest" BeforeTargets="GetCopyToOutputDirectoryItems">
     <!-- Remove the development manifest from the output since its not used and it will otherwise get incorrectly loaded in production. -->
     <ItemGroup>
       <ContentWithTargetPath Remove="$(StaticWebAssetDevelopmentManifestPath)" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Project the build-time static web asset endpoints into a deterministic manifest (the data MapStaticAssets
+    uses in Blazor Web Apps) so @Assets resolves at runtime. It is sorted and excludes volatile headers so
+    multi-RID bundles can merge it, and is bundled outside wwwroot so it is never served.
+  -->
+  <PropertyGroup>
+    <_MauiBlazorBuildTasksAssembly>$(MSBuildThisFileDirectory)Microsoft.AspNetCore.Components.WebView.Maui.Build.Tasks.dll</_MauiBlazorBuildTasksAssembly>
+    <!-- A source import uses the task built by the project reference or build-tasks solution filter. -->
+    <_MauiBlazorBuildTasksAssembly Condition="Exists('$(MSBuildThisFileDirectory)..\Microsoft.AspNetCore.Components.WebView.Maui.csproj')">$(ArtifactsBinDir)MauiBlazorWebView.Build.Tasks\$(Configuration)\netstandard2.0\Microsoft.AspNetCore.Components.WebView.Maui.Build.Tasks.dll</_MauiBlazorBuildTasksAssembly>
+  </PropertyGroup>
+  <UsingTask TaskName="Microsoft.AspNetCore.Components.WebView.Maui.Build.Tasks.GenerateMauiBlazorAssetManifest"
+             AssemblyFile="$(_MauiBlazorBuildTasksAssembly)" />
+
+  <Target Name="_BundleMauiBlazorAssetManifest"
+          AfterTargets="ConvertStaticWebAssetsToMauiAssets"
+          DependsOnTargets="ResolveStaticWebAssetsConfiguration"
+          Condition="'@(StaticWebAssetEndpoint)' != ''">
+    <PropertyGroup>
+      <_MauiBlazorAssetManifestFile>$(IntermediateOutputPath)maui/blazor-asset-manifest.json</_MauiBlazorAssetManifestFile>
+    </PropertyGroup>
+    <GenerateMauiBlazorAssetManifest Endpoints="@(StaticWebAssetEndpoint)"
+                                    OutputFile="$(_MauiBlazorAssetManifestFile)" />
+    <ItemGroup>
+      <MauiAsset Include="$(_MauiBlazorAssetManifestFile)" Condition="Exists('$(_MauiBlazorAssetManifestFile)')">
+        <Link>_maui/blazor-asset-manifest.json</Link>
+        <TargetPath>_maui/blazor-asset-manifest.json</TargetPath>
+      </MauiAsset>
     </ItemGroup>
   </Target>
 

@@ -18,6 +18,21 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public IDictionary<string, string> Declarations { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 		Dictionary<KeyValuePair<string, string>, object> convertedValues = new Dictionary<KeyValuePair<string, string>, object>();
 
+		// Compiled counterpart of Parse: the source generator read these declarations with Parse's grammar.
+		public static Style FromDeclarations(KeyValuePair<string, string>[] declarations)
+		{
+			if (!RuntimeFeature.IsCssEnabled)
+				throw new NotSupportedException(
+					"CSS stylesheets are disabled because no MauiCss items were found in the project. " +
+					"To enable CSS support, add <MauiCssEnabled>true</MauiCssEnabled> to your project file, " +
+					"or add CSS files as MauiCss build items.");
+
+			var style = new Style();
+			foreach (var declaration in declarations)
+				style.Declarations.Add(declaration.Key, declaration.Value);
+			return style;
+		}
+
 		public static Style Parse(CssReader reader, char stopChar = '\0')
 		{
 			if (!RuntimeFeature.IsCssEnabled)
@@ -105,7 +120,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		static object Convert(object target, string value, BindableProperty property)
+		internal static object Convert(object target, object value, BindableProperty property)
 		{
 			// Functional CSS colors used to ignore the priority marker. Preserve that
 			// behavior here without changing cascade precedence or standalone color parsing.

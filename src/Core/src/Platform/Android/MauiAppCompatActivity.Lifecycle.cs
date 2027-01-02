@@ -29,55 +29,50 @@ namespace Microsoft.Maui
 			base.OnActivityResult(requestCode, resultCode, data);
 
 			ActivityResultCallbackRegistry.InvokeCallback(requestCode, resultCode, data);
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnActivityResult>(del => del(this, requestCode, resultCode, data));
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnActivityResult>(nameof(AndroidLifecycle.OnActivityResult), del => del(this, requestCode, resultCode, data));
 		}
 
 		public override void OnConfigurationChanged(Configuration newConfig)
 		{
 			base.OnConfigurationChanged(newConfig);
 
-			// AppCompat can report an app theme change here without dispatching it to the view tree.
-			if (_materialCompoundButtons is not null)
-			{
-				foreach (var button in _materialCompoundButtons)
-					button.UpdateThemeTints(newConfig);
-			}
-
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnConfigurationChanged>(del => del(this, newConfig));
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnConfigurationChanged>(nameof(AndroidLifecycle.OnConfigurationChanged), del => del(this, newConfig));
 		}
 
 		protected override void OnNewIntent(Intent? intent)
 		{
 			base.OnNewIntent(intent);
 
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnNewIntent>(del => del(this, intent));
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnNewIntent>(nameof(AndroidLifecycle.OnNewIntent), del => del(this, intent));
 		}
 
 		protected override void OnPostCreate(Bundle? savedInstanceState)
 		{
 			base.OnPostCreate(savedInstanceState);
 
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnPostCreate>(del => del(this, savedInstanceState));
+			// Context flyouts open when a confirm key is held on the focused view
+			ContextFlyoutKeyTracker.Observe(Window?.DecorView);
+
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnPostCreate>(nameof(AndroidLifecycle.OnPostCreate), del => del(this, savedInstanceState));
 		}
 
 		protected override void OnPostResume()
 		{
 			base.OnPostResume();
 
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnPostResume>(del => del(this));
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnPostResume>(nameof(AndroidLifecycle.OnPostResume), del => del(this));
 		}
 
 		protected override void OnRestart()
 		{
 			base.OnRestart();
 
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnRestart>(del => del(this));
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnRestart>(nameof(AndroidLifecycle.OnRestart), del => del(this));
 		}
 
-		[System.Runtime.Versioning.SupportedOSPlatform("android23.0")]
 		public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
 		{
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnRequestPermissionsResult>(del => del(this, requestCode, permissions, grantResults));
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnRequestPermissionsResult>(nameof(AndroidLifecycle.OnRequestPermissionsResult), del => del(this, requestCode, permissions, grantResults));
 
 			base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
 		}
@@ -86,13 +81,13 @@ namespace Microsoft.Maui
 		{
 			base.OnRestoreInstanceState(savedInstanceState);
 
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnRestoreInstanceState>(del => del(this, savedInstanceState));
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnRestoreInstanceState>(nameof(AndroidLifecycle.OnRestoreInstanceState), del => del(this, savedInstanceState));
 		}
 
 		public override bool OnKeyDown(Keycode keyCode, KeyEvent? e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyDown>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyDown>(nameof(AndroidLifecycle.OnKeyDown), del =>
 			{
 				handled = del(this, keyCode, e) || handled;
 			});
@@ -103,7 +98,7 @@ namespace Microsoft.Maui
 		public override bool OnKeyLongPress(Keycode keyCode, KeyEvent? e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyLongPress>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyLongPress>(nameof(AndroidLifecycle.OnKeyLongPress), del =>
 			{
 				handled = del(this, keyCode, e) || handled;
 			});
@@ -114,7 +109,7 @@ namespace Microsoft.Maui
 		public override bool OnKeyMultiple(Keycode keyCode, int repeatCount, KeyEvent? e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyMultiple>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyMultiple>(nameof(AndroidLifecycle.OnKeyMultiple), del =>
 			{
 				handled = del(this, keyCode, repeatCount, e) || handled;
 			});
@@ -125,7 +120,7 @@ namespace Microsoft.Maui
 		public override bool OnKeyShortcut(Keycode keyCode, KeyEvent? e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyShortcut>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyShortcut>(nameof(AndroidLifecycle.OnKeyShortcut), del =>
 			{
 				handled = del(this, keyCode, e) || handled;
 			});
@@ -136,7 +131,7 @@ namespace Microsoft.Maui
 		public override bool OnKeyUp(Keycode keyCode, KeyEvent? e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyUp>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyUp>(nameof(AndroidLifecycle.OnKeyUp), del =>
 			{
 				handled = del(this, keyCode, e) || handled;
 			});
@@ -153,14 +148,14 @@ namespace Microsoft.Maui
 		internal void HandleBackNavigation()
 		{
 			var preventBackPropagation = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(nameof(AndroidLifecycle.OnBackPressed), del =>
 			{
 				preventBackPropagation = del(this) || preventBackPropagation;
 			});
 
 			if (!preventBackPropagation)
 			{
-				// Disable the callback before dispatching base.OnBackPressed() to prevent re-entry
+				// Disable the callback before dispatching to prevent re-entry
 				// through OnBackPressedDispatcher, which would re-invoke this same enabled callback.
 				if (_mauiOnBackPressedCallback is not null)
 				{
@@ -169,7 +164,7 @@ namespace Microsoft.Maui
 
 				try
 				{
-					base.OnBackPressed();
+					OnBackPressedDispatcher.OnBackPressed();
 				}
 				finally
 				{

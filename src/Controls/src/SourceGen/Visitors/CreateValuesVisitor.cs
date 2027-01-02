@@ -2,6 +2,7 @@ using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
@@ -10,19 +11,19 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 using static LocationHelpers;
 
-class CreateValuesVisitor : IXamlNodeVisitor
+class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = null, string? runtimeStyleTarget = null) : IXamlNodeVisitor
 {
-	public CreateValuesVisitor(SourceGenContext context) => Context = context;
-
-	SourceGenContext Context { get; }
+	SourceGenContext Context { get; } = context;
 	IndentedTextWriter Writer => Context.Writer;
 
 	public TreeVisitingMode VisitingMode => TreeVisitingMode.BottomUp;
 	public bool StopOnDataTemplate => true;
 	public bool StopOnResourceDictionary => false;
 	public bool VisitNodeOnDataTemplate => false;
+	public bool StopOnStyle => true;
 	public bool SkipChildren(INode node, INode parentNode) => node is ElementNode en && en.IsLazyResource(parentNode, Context);
 	public bool IsResourceDictionary(ElementNode node) => node.IsResourceDictionary(Context);
+	public bool IsStyle(ElementNode node) => node.IsStyle(Context);
 
 	public void Visit(ValueNode node, INode parentNode)
 	{
@@ -51,6 +52,15 @@ class CreateValuesVisitor : IXamlNodeVisitor
 			return;
 		}
 
+		if (EventTriggerSourceGen.TryCreate(node, type, writer, variables, Context))
+			return;
+
+		// Handle Style with trimmable constructor
+		if (Context.ProjectItem.TrimmableStyles && node.IsStyle(Context) && TryCreateTrimmableStyle(node, writer, variables, compilation, xmlnsCache, Context))
+		{
+			return;
+		}
+
 		//x:Array
 		if (type.Equals(compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ArrayExtension"), SymbolEqualityComparer.Default))
 		{
@@ -68,7 +78,7 @@ class CreateValuesVisitor : IXamlNodeVisitor
 					n.Accept(visitor, cn);
 			}
 
-			if (!node.Properties.TryGetValue(new XmlName("", "Type"), out var typeNode))
+			if (!KnownMarkups.TryGetMarkupProperty(node, "Type", out var typeNode))
 				throw new XamlParseException("Type argument mandatory for x:Array extension", node);
 			if (!Context.Types.TryGetValue(typeNode, out var arrayType) && typeNode is ValueNode { Value: string typeName } typeValueNode)
 			{
@@ -122,12 +132,64 @@ class CreateValuesVisitor : IXamlNodeVisitor
 			return;
 		}
 
+		if (BindingExtensionInlining.CanInline(node, type, Context))
+		{
+			// The binding is created from the property values in ProvideValueForBindingExtension.
+			variables[node] = new InlinedBindingExtensionValue(type, NamingHelpers.CreateUniqueVariableName(Context, type),
+				IsTemplateBinding: type.Name == "TemplateBindingExtension");
+			return;
+		}
+
 		if (NodeSGExtensions.GetKnownEarlyMarkupExtensions(Context).TryGetValue(type, out var provideValue)
 			&& provideValue(node, writer, Context, null, out var returnType, out var value))
 		{
 			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);
 			writer.WriteLine($"var {variableName} = {value};");
 			variables[node] = new LocalVariable(returnType!, variableName);
+			node.RegisterSourceInfo(Context, writer);
+
+			//skip the node as it has been fully exhausted
+			foreach (var prop in node.Properties)
+				if (!node.SkipProperties.Contains(prop.Key))
+					node.SkipProperties.Add(prop.Key);
+			node.CollectionItems.Clear();
+
+			return;
+		}
+
+		if (KnownMarkups.CanElideAppThemeBindingExtension(node, type, Context))
+		{
+			// The AppThemeBinding is built directly from the child values; the extension is never read.
+			variables[node] = new ElidedValue(type);
+			return;
+		}
+
+		if (KnownMarkups.TryGetDeferredStaticResourceExtension(node, type, Context, out var deferredExtension))
+		{
+			// The value is normally resolved without the extension, so only create it where a
+			// fallback actually uses it.
+			variables[node] = new DirectValue(type, deferredExtension);
+			foreach (var prop in node.Properties)
+				if (!node.SkipProperties.Contains(prop.Key))
+					node.SkipProperties.Add(prop.Key);
+			// {StaticResource Key} sets the content property from a collection item.
+			var keyName = new XmlName(node.NamespaceURI, "Key");
+			if (!node.SkipProperties.Contains(keyName))
+				node.SkipProperties.Add(keyName);
+			return;
+		}
+
+		if (KnownMarkups.TryGetSharedConverter(node, type, Context, out var sharedConverter))
+		{
+			variables[node] = new DirectValue(type, sharedConverter);
+			return;
+		}
+
+		if (KnownMarkups.TryProvideValueForInferredOnIdiom(node, type, Context, out var onIdiomType, out var onIdiomValue))
+		{
+			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);
+			writer.WriteLine($"{onIdiomType.ToFQDisplayString()} {variableName} = {onIdiomValue};");
+			variables[node] = new LocalVariable(onIdiomType, variableName);
 			node.RegisterSourceInfo(Context, writer);
 
 			//skip the node as it has been fully exhausted
@@ -152,16 +214,16 @@ class CreateValuesVisitor : IXamlNodeVisitor
 #pragma warning restore RS0030 // Do not use banned APIs
 		}
 		//x:FactoryMethod
-		else if (node.Properties.ContainsKey(XmlName.xFactoryMethod))
+		else if (node.Properties.TryGetValue(XmlName.xFactoryMethod, out var factoryMethodNode))
 		{
-			var factoryMehodName = (node.Properties[XmlName.xFactoryMethod] as ValueNode)!.Value as string;
-			//TODO report diagnostic if factoryMethod is null/not a string
+			if (factoryMethodNode is not ValueNode { Value: string factoryMethodName })
+				throw new XamlParseException("x:FactoryMethod must be a literal method name.", (IXmlLineInfo)factoryMethodNode);
 
-			factoryMethod = type.GetAllMethods(factoryMehodName!, Context).FirstOrDefault(m =>
+			factoryMethod = type.GetAllMethods(factoryMethodName, Context).FirstOrDefault(m =>
 					   m.IsStatic
 					&& m.MatchXArguments(node, Context, getNodeValue, out parameters));
 			if (factoryMethod is null)
-				Context.ReportDiagnostic(Diagnostic.Create(Descriptors.MethodResolution, LocationCreate(Context.ProjectItem.RelativePath!, node, factoryMehodName!), factoryMehodName));
+				Context.ReportDiagnostic(Diagnostic.Create(Descriptors.MethodResolution, LocationCreate(Context.ProjectItem.RelativePath!, (IXmlLineInfo)factoryMethodNode, factoryMethodName), factoryMethodName));
 		}
 
 		if (ctor is null && factoryMethod is null)
@@ -199,7 +261,7 @@ class CreateValuesVisitor : IXamlNodeVisitor
 		//does it has a default parameterless ctor ?
 		ctor ??= type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
 
-		//is there an implicit operator from a string ? (XamlC only supports from string, but this could be extended)
+		// Look for a conversion operator from a string.
 		var implicitOperator = type.GetMembers().OfType<IMethodSymbol>().Where(m => m.MethodKind == MethodKind.Conversion && m.Parameters.Length == 1 && m.Parameters[0].Type.SpecialType == SpecialType.System_String).FirstOrDefault();
 
 		bool isColor = type.Equals(compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Color"), SymbolEqualityComparer.Default);
@@ -297,12 +359,12 @@ class CreateValuesVisitor : IXamlNodeVisitor
 				// This element can be fully inlined without property assignments or variable creation.
 				// Skip setting all simple value properties since they'll be handled
 				// by inline initialization in TryProvideValue.
-				// 
+				//
 				// This eliminates the dead code that creates:
 				// 1. Empty variable instantiation (var setter = new Setter();)
-				// 2. Service providers (XamlServiceProvider, SimpleValueTargetProvider, 
+				// 2. Service providers (XamlServiceProvider, SimpleValueTargetProvider,
 				//    XmlNamespaceResolver, XamlTypeResolver) for property assignments
-				// 
+				//
 				// These are not AOT-compatible and were completely dead code.
 				//
 				// Register a placeholder variable entry so TryProvideValue can replace it
@@ -318,7 +380,7 @@ class CreateValuesVisitor : IXamlNodeVisitor
 				//   <Setter Property="...">10,10,20,20</Setter>
 				// where the value is a collection item instead of a property.
 				// Without skipping this, SetPropertiesVisitor would try to process the
-				// collection item and generate invalid code like ".Value = ..." 
+				// collection item and generate invalid code like ".Value = ..."
 				// (with an empty variable name).
 				if (node.CollectionItems.Count == 1 && node.CollectionItems[0] is ValueNode)
 				{
@@ -359,6 +421,16 @@ class CreateValuesVisitor : IXamlNodeVisitor
 
 	public void Visit(ElementNode node, INode parentNode)
 	{
+		if (node == runtimeStyle && runtimeStyleTarget is not null)
+		{
+			var styleType = Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style")!;
+			var variableName = NamingHelpers.CreateUniqueVariableName(Context, styleType);
+			Writer.WriteLine($"var {variableName} = new {styleType.ToFQDisplayString()}({runtimeStyleTarget});");
+			Context.Variables[node] = new LocalVariable(styleType, variableName);
+			node.RegisterSourceInfo(Context, Writer);
+			return;
+		}
+
 		// Skip lazy RD resources - they will be created inside lambda in SetPropertiesVisitor
 		if (node.IsLazyResource(parentNode, Context))
 			return;
@@ -391,6 +463,67 @@ class CreateValuesVisitor : IXamlNodeVisitor
 		Context.Variables[node] = new LocalVariable(Context.RootType, variableName);
 
 		node.RegisterSourceInfo(Context, Writer);
+	}
+
+	/// <summary>
+	/// Creates a Style whose TargetType is known at compile time. Non-generic targets use the type-name
+	/// constructor so the target type can be trimmed when unused. Content marked by
+	/// <see cref="MarkDeferredStyleContentVisitor"/> is emitted later in the style's lazy initializer.
+	/// Returns false for a runtime Type value (e.g. {x:Static}), which uses the Type constructor.
+	/// </summary>
+	static bool TryCreateTrimmableStyle(ElementNode node, IndentedTextWriter writer, IDictionary<INode, ILocalValue> variables, Compilation compilation, AssemblyAttributes xmlnsCache, SourceGenContext context)
+	{
+		var styleType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style");
+		if (styleType is null)
+			return false;
+
+		var targetTypeXmlName = new XmlName("", "TargetType");
+		if (!node.Properties.TryGetValue(targetTypeXmlName, out var targetTypeNode))
+			return CreateInvalidStyle(node, writer, variables, styleType, targetTypeXmlName, context);
+
+		INamedTypeSymbol? targetType;
+		if (targetTypeNode is ValueNode targetTypeValueNode && targetTypeValueNode.Value is string targetTypeString)
+			targetType = XmlTypeExtensions.GetTypeSymbol(targetTypeString, context, targetTypeValueNode);
+		else if (targetTypeNode is ElementNode targetTypeElementNode && MarkDeferredStyleContentVisitor.IsTypeExtension(targetTypeElementNode))
+			targetType = context.Types.TryGetValue(targetTypeElementNode, out var resolvedType) ? resolvedType as INamedTypeSymbol : null;
+		else
+			return false;
+
+		if (targetType is null)
+			return CreateInvalidStyle(node, writer, variables, styleType, targetTypeXmlName, context);
+
+		// Constructed generic names embed type-argument assembly identities that differ between
+		// reference and runtime assemblies, so name-based matching is unreliable. Use typeof for the
+		// style's identity; the setters still go through the guarded lazy initializer.
+		var constructorArgument = targetType.IsGenericType
+			? $"typeof({targetType.ToFQDisplayString()})"
+			: $"\"{CSharpExpressionHelpers.EscapeForString(targetType.GetAssemblyQualifiedName())}\"";
+
+		context.Types[node] = targetType;
+		if (!node.SkipProperties.Contains(targetTypeXmlName))
+			node.SkipProperties.Add(targetTypeXmlName);
+
+		var variableName = NamingHelpers.CreateUniqueVariableName(context, styleType);
+		writer.WriteLine($"var {variableName} = new {styleType.ToFQDisplayString()}({constructorArgument});");
+		variables[node] = new LocalVariable(styleType, variableName);
+		node.RegisterSourceInfo(context, writer);
+		return true;
+	}
+
+	static bool CreateInvalidStyle(ElementNode node, IndentedTextWriter writer, IDictionary<INode, ILocalValue> variables, ITypeSymbol styleType, XmlName targetTypeXmlName, SourceGenContext context)
+	{
+		context.ReportDiagnostic(Diagnostic.Create(
+			Descriptors.XamlParserError,
+			LocationCreate(context.ProjectItem.RelativePath!, node, "TargetType"),
+			"Style TargetType could not be resolved"));
+
+		var variableName = NamingHelpers.CreateUniqueVariableName(context, styleType);
+		writer.WriteLine($"var {variableName} = new {styleType.ToFQDisplayString()}(typeof(object));");
+		variables[node] = new LocalVariable(styleType, variableName);
+		if (!node.SkipProperties.Contains(targetTypeXmlName))
+			node.SkipProperties.Add(targetTypeXmlName);
+		node.RegisterSourceInfo(context, writer);
+		return true;
 	}
 
 	internal static bool IsXaml2009LanguagePrimitive(ElementNode node)

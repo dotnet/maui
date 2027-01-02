@@ -283,7 +283,7 @@ public partial class BlazorWebViewTests
 	}
 
 	[DllImport(ObjCRuntime.Constants.libSystemLibrary, SetLastError = true)]
-	static extern int kill(int pid, int signal);
+	static safe extern int kill(int pid, int signal);
 
 	// WebViewHelpers.WaitForControlDiv gives up on the first script error, and scripts fail while the
 	// page is being reloaded.

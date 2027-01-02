@@ -21,11 +21,11 @@ namespace Microsoft.Maui.LifecycleEvents
 			return builder;
 		}
 
-		internal static TLifecycleBuilder OnEvent<TLifecycleBuilder, TDelegate>(this TLifecycleBuilder builder, TDelegate action, [CallerMemberName] string? eventName = null)
+		internal static TLifecycleBuilder OnEvent<TLifecycleBuilder, TDelegate>(this TLifecycleBuilder builder, TDelegate action, [CallerMemberName] string eventName = "")
 			where TLifecycleBuilder : ILifecycleBuilder
 			where TDelegate : Delegate
 		{
-			builder.AddEvent(eventName ?? typeof(TDelegate).Name, action);
+			builder.AddEvent<Delegate>(eventName, action);
 
 			return builder;
 		}

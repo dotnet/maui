@@ -69,6 +69,14 @@ namespace Microsoft.Maui.Platform
 		}
 
 		/// <inheritdoc />
+		protected override void OnFocusChanged(bool gainFocus, global::Android.Views.FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			// Before the base call, which notifies the focus listeners
+			PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+		}
+
+		/// <inheritdoc />
 		protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
 			// The padding has a few issues. This is a workaround for the following issue:

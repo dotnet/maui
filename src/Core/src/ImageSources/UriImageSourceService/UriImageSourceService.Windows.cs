@@ -17,19 +17,39 @@ namespace Microsoft.Maui
 			if (imageSource.IsEmpty)
 				return null;
 
-			// TODO: use a real caching library with the URI
-			if (imageSource is not IStreamImageSource streamImageSource)
+			if (!UriImageLoader.CanLoad(imageSource))
 				throw new InvalidOperationException("Unable to load URI as a stream.");
+
+			// Read on the calling thread: the image source may be a bindable object.
+			var uri = imageSource.Uri;
 
 			try
 			{
-				using var stream = await streamImageSource.GetStreamAsync(cancellationToken);
+				var cachingEnabled = imageSource.CachingEnabled;
+				var cacheValidity = imageSource.CacheValidity;
+				var fetch = UriImageLoader.GetCustomFetch(imageSource);
+				var bytes = await UriImageLoader.RunLoadAsync(
+					imageSource,
+					token => Loader.LoadAsync(uri, cachingEnabled, cacheValidity, fetch, token),
+					cancellationToken);
+
+				// A newer load may have started meanwhile: do not decode an image that is not shown.
 				cancellationToken.ThrowIfCancellationRequested();
 
-				if (stream == null)
-					throw new InvalidOperationException("Unable to load image stream.");
+				var image = new BitmapImage();
 
-				var image = await ImageSourceExtensions.DecodeBitmapImageAsync(stream, cancellationToken);
+				try
+				{
+					using var stream = new MemoryStream(bytes, writable: false);
+					using var ras = stream.AsRandomAccessStream();
+					await image.SetSourceAsync(ras);
+				}
+				catch (Exception) when (!cancellationToken.IsCancellationRequested)
+				{
+					// The data could not be decoded: do not keep it in the cache.
+					Loader.Invalidate(uri, bytes);
+					throw;
+				}
 
 				var result = new ImageSourceServiceResult(image);
 
@@ -37,7 +57,7 @@ namespace Microsoft.Maui
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 			{
-				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", imageSource.Uri);
+				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", uri);
 				throw;
 			}
 		}

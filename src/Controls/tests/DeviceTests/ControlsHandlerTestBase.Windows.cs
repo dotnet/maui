@@ -27,7 +27,7 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		[DllImport("user32.dll", ExactSpelling = true)]
 		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool IsWindow(IntPtr windowHandle);
+		static unsafe extern bool IsWindow(IntPtr windowHandle);
 
 		Task SetupWindowForTests<THandler>(IWindow window, Func<Task> runTests, IMauiContext mauiContext = null)
 			where THandler : class, IElementHandler
@@ -77,7 +77,14 @@ namespace Microsoft.Maui.DeviceTests
 								if (!closed.Task.IsCompleted)
 									newWindow.Close();
 								await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-								await AssertHelpers.AssertEventually(() => !IsWindow(windowHandle),
+								await AssertHelpers.AssertEventually(() =>
+								{
+									// SAFETY: IsWindow only queries whether the handle value identifies a live window.
+									unsafe
+									{
+										return !IsWindow(windowHandle);
+									}
+								},
 									timeout: 5000,
 									message: $"Owned native HWND 0x{windowHandle.ToInt64():X} remained alive after window closure.");
 								Console.WriteLine($"WINDOW_NATIVE_DESTROYED: process={Environment.ProcessId}, hwnd=0x{windowHandle.ToInt64():X}");

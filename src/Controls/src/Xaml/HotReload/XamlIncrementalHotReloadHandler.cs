@@ -1,5 +1,4 @@
 #nullable enable
-#if !NETSTANDARD
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -37,17 +36,20 @@ public static class XamlIncrementalHotReloadHandler
 		if (instance is null)
 			throw new ArgumentNullException(nameof(instance));
 
-		if (!global::Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled)
+		if (!global::Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled
+			|| !global::Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled)
 			return;
 
 		XamlComponentRegistry.RegisterComponent(instance, string.Empty);
 	}
 
 	/// <summary>
-	/// Called by the .NET hot-reload infrastructure <em>before</em> metadata is applied.
+	/// Called by the .NET hot-reload infrastructure to clear cached metadata before notifying the application.
 	/// </summary>
 	public static void ClearCache(Type[]? updatedTypes)
 	{
+		XamlParser.InvalidateXmlns();
+		RuntimeXamlReflectionCache.Clear();
 	}
 
 	/// <summary>
@@ -59,7 +61,8 @@ public static class XamlIncrementalHotReloadHandler
 		if (updatedTypes is null)
 			return;
 
-		if (!global::Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled)
+		if (!global::Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled
+			|| !global::Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled)
 			return;
 
 		var typesArray = (IReadOnlyList<Type>)updatedTypes;
@@ -271,4 +274,3 @@ public static class XamlIncrementalHotReloadHandler
 #pragma warning restore CA1031
 	}
 }
-#endif

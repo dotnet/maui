@@ -36,25 +36,25 @@ namespace Microsoft.Maui.Devices
 
 		// Core Graphics P/Invoke declarations for Mac Catalyst
 		[DllImport(Constants.CoreGraphicsLibrary)]
-		static extern uint CGMainDisplayID();
+		static safe extern uint CGMainDisplayID();
 
 		[DllImport(Constants.CoreGraphicsLibrary)]
-		static extern IntPtr CGDisplayCopyDisplayMode(uint display);
+		static safe extern IntPtr CGDisplayCopyDisplayMode(uint display);
 
 		[DllImport(Constants.CoreGraphicsLibrary)]
-		static extern void CGDisplayModeRelease(IntPtr mode);
+		static unsafe extern void CGDisplayModeRelease(IntPtr mode);
 
 		[DllImport(Constants.CoreGraphicsLibrary)]
-		static extern nuint CGDisplayModeGetPixelWidth(IntPtr mode);
+		static unsafe extern nuint CGDisplayModeGetPixelWidth(IntPtr mode);
 
 		[DllImport(Constants.CoreGraphicsLibrary)]
-		static extern nuint CGDisplayModeGetPixelHeight(IntPtr mode);
+		static unsafe extern nuint CGDisplayModeGetPixelHeight(IntPtr mode);
 
 		[DllImport(Constants.CoreGraphicsLibrary)]
-		static extern double CGDisplayModeGetRefreshRate(IntPtr mode);
+		static unsafe extern double CGDisplayModeGetRefreshRate(IntPtr mode);
 
 		[DllImport(Constants.CoreGraphicsLibrary)]
-		static extern double CGDisplayRotation(uint display);
+		static safe extern double CGDisplayRotation(uint display);
 
 		readonly object locker = new object();
 		NSObject? keepScreenOnActivity;
@@ -113,9 +113,10 @@ namespace Microsoft.Maui.Devices
 			try
 			{
 				// DisplayInfo dimensions are physical pixels, not the mode's logical size.
-				var width = (double)CGDisplayModeGetPixelWidth(mode);
-				var height = (double)CGDisplayModeGetPixelHeight(mode);
-				var refreshRate = CGDisplayModeGetRefreshRate(mode);
+				// SAFETY: mode is a non-null display mode owned by this method until the finally block.
+				var width = (double)unsafe(CGDisplayModeGetPixelWidth(mode));
+				var height = (double)unsafe(CGDisplayModeGetPixelHeight(mode));
+				var refreshRate = unsafe(CGDisplayModeGetRefreshRate(mode));
 
 				// Get rotation from Core Graphics
 				var rotationDegrees = CGDisplayRotation(displayId);
@@ -137,7 +138,11 @@ namespace Microsoft.Maui.Devices
 			}
 			finally
 			{
-				CGDisplayModeRelease(mode);
+				// SAFETY: Releases the reference returned by CGDisplayCopyDisplayMode exactly once.
+				unsafe
+				{
+					CGDisplayModeRelease(mode);
+				}
 			}
 #else
 			// iOS implementation

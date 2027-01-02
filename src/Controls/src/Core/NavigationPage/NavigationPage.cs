@@ -12,47 +12,62 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.Page"/> that manages the navigation and user-experience of a stack of other pages.</summary>
+#if WINDOWS || ANDROID || IOS || MACCATALYST || TIZEN
+	[ElementHandler<NavigationViewHandler>]
+#endif
 	public partial class NavigationPage : Page, IPageContainer<Page>, IBarElement, IElementConfiguration<NavigationPage>, IStackNavigationView, IToolbarElement
 	{
 		/// <summary>Bindable property for attached property <c>BackButtonTitle</c>.</summary>
-		public static readonly BindableProperty BackButtonTitleProperty = BindableProperty.CreateAttached("BackButtonTitle", typeof(string), typeof(Page), null);
+		[BindableProperty<string>]
+		public static readonly BindableProperty BackButtonTitleProperty = BindableProperty<string>.CreateCompatible("BackButtonTitle", typeof(Page), null);
 
 		/// <summary>Bindable property for attached property <c>BackButtonAccessibilityLabel</c>.</summary>
-		public static readonly BindableProperty BackButtonAccessibilityLabelProperty = BindableProperty.CreateAttached("BackButtonAccessibilityLabel", typeof(string), typeof(Page), null);
+		[BindableProperty<string>]
+		public static readonly BindableProperty BackButtonAccessibilityLabelProperty = BindableProperty<string>.CreateCompatible("BackButtonAccessibilityLabel", typeof(Page), null);
 
 		/// <summary>Bindable property for attached property <c>HasNavigationBar</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HasNavigationBarProperty =
-			BindableProperty.CreateAttached("HasNavigationBar", typeof(bool), typeof(Page), BooleanBoxes.TrueBox);
+			BindableProperty<bool>.CreateCompatible("HasNavigationBar", typeof(Page), true);
 
 		/// <summary>Bindable property for attached property <c>HasBackButton</c>.</summary>
-		public static readonly BindableProperty HasBackButtonProperty = BindableProperty.CreateAttached("HasBackButton", typeof(bool), typeof(NavigationPage), BooleanBoxes.TrueBox);
+		[BindableProperty<bool>]
+		public static readonly BindableProperty HasBackButtonProperty = BindableProperty<bool>.CreateCompatible("HasBackButton", typeof(NavigationPage), true);
 
 		/// <summary>Bindable property for <see cref="BarBackgroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BarBackgroundColorProperty = BarElement.BarBackgroundColorProperty;
 
 		/// <summary>Bindable property for <see cref="BarBackground"/>.</summary>
+		[BindableProperty<Brush>]
 		public static readonly BindableProperty BarBackgroundProperty = BarElement.BarBackgroundProperty;
 
 		/// <summary>Bindable property for <see cref="BarTextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BarTextColorProperty = BarElement.BarTextColorProperty;
 
 		/// <summary>Bindable property for attached property <c>TitleIconImageSource</c>.</summary>
-		public static readonly BindableProperty TitleIconImageSourceProperty = BindableProperty.CreateAttached("TitleIconImageSource", typeof(ImageSource), typeof(NavigationPage), default(ImageSource));
+		[BindableProperty<ImageSource>]
+		public static readonly BindableProperty TitleIconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible("TitleIconImageSource", typeof(NavigationPage), default(ImageSource));
 
 		/// <summary>Bindable property for attached property <c>IconColor</c>.</summary>
-		public static readonly BindableProperty IconColorProperty = BindableProperty.CreateAttached("IconColor", typeof(Color), typeof(NavigationPage), null);
+		[BindableProperty<Color>]
+		public static readonly BindableProperty IconColorProperty = BindableProperty<Color>.CreateCompatible("IconColor", typeof(NavigationPage), null);
 
 		/// <summary>Bindable property for attached property <c>TitleView</c>.</summary>
-		public static readonly BindableProperty TitleViewProperty = BindableProperty.CreateAttached("TitleView", typeof(View), typeof(NavigationPage), null,
+		[BindableProperty<View>]
+		public static readonly BindableProperty TitleViewProperty = BindableProperty<View>.CreateCompatible("TitleView", typeof(NavigationPage), null,
 			propertyChanging: TitleViewPropertyChanging, propertyChanged: (bo, oldV, newV) => bo.AddRemoveLogicalChildren(oldV, newV));
 
-		static readonly BindablePropertyKey CurrentPagePropertyKey = BindableProperty.CreateReadOnly(nameof(CurrentPage), typeof(Page), typeof(NavigationPage), null, propertyChanged: OnCurrentPageChanged);
+		static readonly BindablePropertyKey CurrentPagePropertyKey = BindableProperty<Page>.CreateReadOnlyCompatible(nameof(CurrentPage), typeof(NavigationPage), null, propertyChanged: OnCurrentPageChanged);
 
 		/// <summary>Bindable property for <see cref="CurrentPage"/>.</summary>
+		[BindableProperty<Page>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty CurrentPageProperty = CurrentPagePropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey RootPagePropertyKey = BindableProperty.CreateReadOnly(nameof(RootPage), typeof(Page), typeof(NavigationPage), null);
+		static readonly BindablePropertyKey RootPagePropertyKey = BindableProperty<Page>.CreateReadOnlyCompatible(nameof(RootPage), typeof(NavigationPage), null);
 		/// <summary>Bindable property for <see cref="RootPage"/>.</summary>
+		[BindableProperty<Page>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty RootPageProperty = RootPagePropertyKey.BindableProperty;
 
 		INavigationPageController NavigationPageController => this;
@@ -100,7 +115,6 @@ namespace Microsoft.Maui.Controls
 		internal NavigationPage(bool setforMaui, Page root = null)
 		{
 			_setForMaui = setforMaui;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<NavigationPage>>(() => new PlatformConfigurationRegistry<NavigationPage>(this));
 
 			if (setforMaui)
 				Navigation = new MauiNavigationImpl(this);
@@ -146,22 +160,22 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the background color for the bar at the top of the NavigationPage. This is a bindable property.</summary>
 		public Color BarBackgroundColor
 		{
-			get => (Color)GetValue(BarElement.BarBackgroundColorProperty);
-			set => SetValue(BarElement.BarBackgroundColorProperty, value);
+			get => GetValue((BindableProperty<Color>)BarElement.BarBackgroundColorProperty);
+			set => SetValue((BindableProperty<Color>)BarElement.BarBackgroundColorProperty, value);
 		}
 
 		/// <summary>Gets or sets the brush used to paint the navigation bar background. This is a bindable property.</summary>
 		public Brush BarBackground
 		{
-			get => (Brush)GetValue(BarElement.BarBackgroundProperty);
-			set => SetValue(BarElement.BarBackgroundProperty, value);
+			get => GetValue((BindableProperty<Brush>)BarElement.BarBackgroundProperty);
+			set => SetValue((BindableProperty<Brush>)BarElement.BarBackgroundProperty, value);
 		}
 
 		/// <summary>Gets or sets the text that appears on the bar at the top of the NavigationPage. This is a bindable property.</summary>
 		public Color BarTextColor
 		{
-			get => (Color)GetValue(BarElement.BarTextColorProperty);
-			set => SetValue(BarElement.BarTextColorProperty, value);
+			get => GetValue((BindableProperty<Color>)BarElement.BarTextColorProperty);
+			set => SetValue((BindableProperty<Color>)BarElement.BarTextColorProperty, value);
 		}
 
 		internal Task CurrentNavigationTask { get; set; }
@@ -197,15 +211,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>The <see cref="Microsoft.Maui.Controls.Page"/> that is currently top-most on the navigation stack.</summary>
 		public Page CurrentPage
 		{
-			get { return (Page)GetValue(CurrentPageProperty); }
-			private set { SetValue(CurrentPagePropertyKey, value); }
+			get { return GetValue((BindableProperty<Page>)CurrentPageProperty); }
+			private set { SetValueTyped<Page>(CurrentPagePropertyKey, value); }
 		}
 
 		/// <summary>The <see cref="Microsoft.Maui.Controls.Page"/> that is the root of the navigation stack.</summary>
 		public Page RootPage
 		{
-			get { return (Page)GetValue(RootPageProperty); }
-			private set { SetValue(RootPagePropertyKey, value); }
+			get { return GetValue((BindableProperty<Page>)RootPageProperty); }
+			private set { SetValueTyped<Page>(RootPagePropertyKey, value); }
 		}
 
 		static void TitleViewPropertyChanging(BindableObject bindable, object oldValue, object newValue)
@@ -224,7 +238,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The title of the back button that would be shown if the specified <paramref name="page"/> were the <see cref="Microsoft.Maui.Controls.NavigationPage.CurrentPage"/>.</returns>
 		public static string GetBackButtonTitle(BindableObject page)
 		{
-			return (string)page.GetValue(BackButtonTitleProperty);
+			return page.GetValue((BindableProperty<string>)BackButtonTitleProperty);
 		}
 
 		/// <summary>Gets the accessibility label for the back button of the specified <paramref name="page"/>.</summary>
@@ -232,7 +246,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The accessibility label read by screen readers for the back button, or <see langword="null"/> if not set.</returns>
 		public static string GetBackButtonAccessibilityLabel(BindableObject page)
 		{
-			return (string)page.GetValue(BackButtonAccessibilityLabelProperty);
+			return page.GetValue((BindableProperty<string>)BackButtonAccessibilityLabelProperty);
 		}
 
 		/// <summary>Returns a value that indicates whether <paramref name="page"/> has a back button.</summary>
@@ -241,7 +255,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (page == null)
 				throw new ArgumentNullException(nameof(page));
-			return (bool)page.GetValue(HasBackButtonProperty);
+			return page.GetValue((BindableProperty<bool>)HasBackButtonProperty);
 		}
 
 		/// <summary>Returns a value that indicates whether the <paramref name="page"/> has a navigation bar.</summary>
@@ -249,13 +263,13 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> if <paramref name="page"/> would display a navigation bar were it the <see cref="Microsoft.Maui.Controls.NavigationPage.CurrentPage"/>.</returns>
 		public static bool GetHasNavigationBar(BindableObject page)
 		{
-			return (bool)page.GetValue(HasNavigationBarProperty);
+			return page.GetValue((BindableProperty<bool>)HasNavigationBarProperty);
 		}
 
 		/// <param name="bindable">The bindable parameter.</param>
 		public static ImageSource GetTitleIconImageSource(BindableObject bindable)
 		{
-			return (ImageSource)bindable.GetValue(TitleIconImageSourceProperty);
+			return bindable.GetValue((BindableProperty<ImageSource>)TitleIconImageSourceProperty);
 		}
 
 		/// <summary>Returns the view to use as a title for the navigation page.</summary>
@@ -263,7 +277,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The view to use as a title for the navigation page.</returns>
 		public static View GetTitleView(BindableObject bindable)
 		{
-			return (View)bindable.GetValue(TitleViewProperty);
+			return bindable.GetValue((BindableProperty<View>)TitleViewProperty);
 		}
 
 		/// <param name="bindable">The bindable parameter.</param>
@@ -274,7 +288,7 @@ namespace Microsoft.Maui.Controls
 				return null;
 			}
 
-			return (Color)bindable.GetValue(IconColorProperty);
+			return bindable.GetValue((BindableProperty<Color>)IconColorProperty);
 		}
 
 		/// <summary>Asynchronously removes the top page from the navigation stack.</summary>
@@ -411,7 +425,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The value to set.</param>
 		public static void SetBackButtonTitle(BindableObject page, string value)
 		{
-			page.SetValue(BackButtonTitleProperty, value);
+			page.SetValue((BindableProperty<string>)BackButtonTitleProperty, value);
 		}
 
 		/// <summary>Sets the accessibility label for the back button of <paramref name="page"/>, allowing the text read by screen readers to differ from the visible back button title.</summary>
@@ -419,7 +433,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The accessibility label value to set.</param>
 		public static void SetBackButtonAccessibilityLabel(BindableObject page, string value)
 		{
-			page.SetValue(BackButtonAccessibilityLabelProperty, value);
+			page.SetValue((BindableProperty<string>)BackButtonAccessibilityLabelProperty, value);
 		}
 
 		/// <summary>Adds or removes a back button to <paramref name="page"/>, with optional animation.</summary>
@@ -429,7 +443,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (page == null)
 				throw new ArgumentNullException(nameof(page));
-			page.SetValue(HasBackButtonProperty, BooleanBoxes.Box(value));
+			page.SetValue((BindableProperty<bool>)HasBackButtonProperty, value);
 		}
 
 		/// <summary>Sets a value that indicates whether or not this <see cref="Microsoft.Maui.Controls.NavigationPage"/> element has a navigation bar.</summary>
@@ -437,14 +451,14 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The value to set.</param>
 		public static void SetHasNavigationBar(BindableObject page, bool value)
 		{
-			page.SetValue(HasNavigationBarProperty, BooleanBoxes.Box(value));
+			page.SetValue((BindableProperty<bool>)HasNavigationBarProperty, value);
 		}
 
 		/// <param name="bindable">The bindable parameter.</param>
 		/// <param name="value">The value to set.</param>
 		public static void SetTitleIconImageSource(BindableObject bindable, ImageSource value)
 		{
-			bindable.SetValue(TitleIconImageSourceProperty, value);
+			bindable.SetValue((BindableProperty<ImageSource>)TitleIconImageSourceProperty, value);
 		}
 
 		/// <summary>Sets the view to use as the title for the navigation page.</summary>
@@ -452,17 +466,19 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The view to use.</param>
 		public static void SetTitleView(BindableObject bindable, View value)
 		{
-			bindable.SetValue(TitleViewProperty, value);
+			bindable.SetValue((BindableProperty<View>)TitleViewProperty, value);
 		}
 
 		/// <param name="bindable">The bindable parameter.</param>
 		/// <param name="value">The value to set.</param>
 		public static void SetIconColor(BindableObject bindable, Color value)
 		{
-			bindable.SetValue(IconColorProperty, value);
+			bindable.SetValue((BindableProperty<Color>)IconColorProperty, value);
 		}
 
-		protected override bool OnBackButtonPressed()
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
+
+		private protected override bool OnFrameworkBackButtonPressed()
 		{
 			if (CurrentPage.SendBackButtonPressed())
 				return true;
@@ -473,7 +489,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			return base.OnBackButtonPressed();
+			return base.OnFrameworkBackButtonPressed();
 		}
 
 		void SendNavigated(Page previousPage, NavigationType navigationType, Page destinationPage = null)
@@ -520,12 +536,12 @@ namespace Microsoft.Maui.Controls
 			});
 		}
 
-		readonly Lazy<PlatformConfigurationRegistry<NavigationPage>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<NavigationPage> _platformConfigurationRegistry;
 
 		/// <inheritdoc/>
 		public new IPlatformElementConfiguration<T, NavigationPage> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<NavigationPage>(this)).On<T>();
 		}
 
 		// If the user is making overlapping navigation requests this is used to fire once all navigation 
@@ -918,9 +934,9 @@ namespace Microsoft.Maui.Controls
 					// This initial navigation is for visiblePage. A navigation started meanwhile (a push made right after
 					// the handler connected) has already made another page current and sends that page's NavigatedTo
 					// itself, once its own navigation completes; reading CurrentPage here would raise it early instead.
-					if (ReferenceEquals(destinationPage ?? CurrentPage, visiblePage))
+					if (ReferenceEquals(CurrentPage, visiblePage))
 					{
-						SendNavigated(null, navigationType, visiblePage);
+						SendNavigated(null, navigationType);
 					}
 				})
 				.FireAndForget(Handler);
@@ -1013,7 +1029,7 @@ namespace Microsoft.Maui.Controls
 						// InsertPageBefore changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					}).FireAndForget();
+					}).FireAndForget(Owner.Handler);
 			}
 
 			protected async override Task<Page> OnPopAsync(bool animated)
@@ -1168,27 +1184,7 @@ namespace Microsoft.Maui.Controls
 						// RemovePage changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					});
-
-#if IOS || MACCATALYST
-				if (deferDisconnect)
-					removal = DisconnectRemovedRootAsync(removal);
-
-				async Task DisconnectRemovedRootAsync(Task completion)
-				{
-					try
-					{
-						await completion;
-					}
-					finally
-					{
-						// A concurrent native pop may have left this page as the only live root.
-						if (page.Parent is null)
-							page.DisconnectHandlers();
-					}
-				}
-#endif
-				removal.FireAndForget();
+					}).FireAndForget(Owner.Handler);
 			}
 		}
 	}

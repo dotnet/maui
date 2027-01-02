@@ -17,9 +17,7 @@ public partial class Maui25608_2
 	[Collection("Issue")]
 	public class Test : BaseTestFixture
 	{
-		const string SourceCompilationSwitch = "Microsoft.Maui.RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled";
 		readonly bool enableDiagnosticsInitialState;
-		readonly bool sourceCompilationInitialState;
 		readonly ConcurrentQueue<BindingBaseErrorEventArgs> bindingFailures = new();
 
 		public Test()
@@ -27,9 +25,7 @@ public partial class Maui25608_2
 			Application.SetCurrentApplication(new MockApplication());
 			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
 			enableDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
-			sourceCompilationInitialState = RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled;
-			AppContext.SetSwitch(SourceCompilationSwitch, true);
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += BindingFailed;
 		}
 
@@ -38,8 +34,7 @@ public partial class Maui25608_2
 			if (disposing)
 			{
 				BindingDiagnostics.BindingFailed -= BindingFailed;
-				RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
-				AppContext.SetSwitch(SourceCompilationSwitch, sourceCompilationInitialState);
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableDiagnosticsInitialState);
 			}
 			base.Dispose(disposing);
 		}

@@ -21,6 +21,9 @@ namespace Maui.Controls.Sample.ViewModels
 			new SectionModel(typeof(StatusBarThemePage), "StatusBarTheme",
 				"Controls the appearance of OS-drawn status bar icons (clock, battery, signal) on mobile platforms independently of the app theme."),
 
+			new SectionModel(typeof(BottomSheetPage), "Bottom Sheet",
+				"Present modal pages as native bottom sheets with detents, a drag handle and dismissal options."),
+
 			new SectionModel(typeof(BrushesPage), "Brushes",
 				"A brush enables you to paint an area, such as the background of a control, using different approaches."),
 

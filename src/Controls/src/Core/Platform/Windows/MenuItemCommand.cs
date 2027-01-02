@@ -8,16 +8,15 @@ namespace Microsoft.Maui.Controls.Platform
 	internal partial class MenuItemCommand : ICommand
 	{
 		readonly MenuItem _menuItem;
-		readonly PropertyChangedEventHandler _elementPropertyChanged;
-		readonly WeakNotifyPropertyChangedProxy _elementPropertyChangedProxy;
+		readonly PropertyChangedEventHandler _propertyChangedHandler;
+		readonly WeakEventProxyFinalizer _subscriptionCleanup;
 
 		public MenuItemCommand(MenuItem item)
 		{
 			_menuItem = item;
-			// The menu item outlives the platform controls rebuilt for it, so the native control owning this
-			// command must control its lifetime; a strong subscription would keep every replaced command alive.
-			_elementPropertyChanged = OnElementPropertyChanged;
-			_elementPropertyChangedProxy = new WeakNotifyPropertyChangedProxy(_menuItem, _elementPropertyChanged);
+			_propertyChangedHandler = OnElementPropertyChanged;
+			_subscriptionCleanup = new WeakEventProxyFinalizer();
+			_subscriptionCleanup.Add(new WeakNotifyPropertyChangedProxy(item, _propertyChangedHandler));
 		}
 
 		~MenuItemCommand() => _elementPropertyChangedProxy?.Unsubscribe();

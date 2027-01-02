@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Globalization;
 using static Microsoft.Maui.Easing;
@@ -28,28 +28,53 @@ namespace Microsoft.Maui.Converters
 				return null;
 			}
 
-			var parts = strValue.Split('.');
-			if (parts.Length == 2 && Compare(parts[0], nameof(Easing)))
-				strValue = parts[1];
+			ReadOnlySpan<char> name = strValue.AsSpan().Trim();
+			if (name.StartsWith("Easing.", StringComparison.OrdinalIgnoreCase))
+				name = name.Slice("Easing.".Length);
 
-			return strValue switch
+			var namedEasing = FromName(name);
+			if (namedEasing is not null)
+				return namedEasing;
+
+			var parsed = EasingSyntax.Parse(strValue);
+			return parsed.Kind switch
 			{
-				_ when Compare(strValue, nameof(Linear)) => Linear,
-				_ when Compare(strValue, nameof(SinIn)) => SinIn,
-				_ when Compare(strValue, nameof(SinOut)) => SinOut,
-				_ when Compare(strValue, nameof(SinInOut)) => SinInOut,
-				_ when Compare(strValue, nameof(CubicIn)) => CubicIn,
-				_ when Compare(strValue, nameof(CubicOut)) => CubicOut,
-				_ when Compare(strValue, nameof(CubicInOut)) => CubicInOut,
-				_ when Compare(strValue, nameof(BounceIn)) => BounceIn,
-				_ when Compare(strValue, nameof(BounceOut)) => BounceOut,
-				_ when Compare(strValue, nameof(SpringIn)) => SpringIn,
-				_ when Compare(strValue, nameof(SpringOut)) => SpringOut,
-				_ => throw new InvalidOperationException($"Cannot convert \"{strValue}\" into {typeof(Easing)}")
+				EasingSyntax.Kind.Named => FromName(parsed.Name!) ?? throw new InvalidOperationException($"Cannot convert \"{parsed.Name}\" into {typeof(Easing)}"),
+				EasingSyntax.Kind.CubicBezier => CubicBezier(parsed.A, parsed.B, parsed.C, parsed.D),
+				EasingSyntax.Kind.Spring => Spring(parsed.A),
+				EasingSyntax.Kind.Steps => Steps((int)parsed.A, parsed.Flag),
+				_ => throw new InvalidOperationException($"Cannot convert \"{strValue}\" into {typeof(Easing)}. {parsed.Error}")
 			};
 
-			static bool Compare(string left, string right) =>
-				left.Equals(right, StringComparison.OrdinalIgnoreCase);
+			static Easing? FromName(ReadOnlySpan<char> name)
+			{
+				if (name.Equals(nameof(Linear), StringComparison.OrdinalIgnoreCase))
+					return Linear;
+				if (name.Equals(nameof(SinIn), StringComparison.OrdinalIgnoreCase))
+					return SinIn;
+				if (name.Equals(nameof(SinOut), StringComparison.OrdinalIgnoreCase))
+					return SinOut;
+				if (name.Equals(nameof(SinInOut), StringComparison.OrdinalIgnoreCase))
+					return SinInOut;
+				if (name.Equals(nameof(CubicIn), StringComparison.OrdinalIgnoreCase))
+					return CubicIn;
+				if (name.Equals(nameof(CubicOut), StringComparison.OrdinalIgnoreCase))
+					return CubicOut;
+				if (name.Equals(nameof(CubicInOut), StringComparison.OrdinalIgnoreCase))
+					return CubicInOut;
+				if (name.Equals(nameof(BounceIn), StringComparison.OrdinalIgnoreCase))
+					return BounceIn;
+				if (name.Equals(nameof(BounceOut), StringComparison.OrdinalIgnoreCase))
+					return BounceOut;
+				if (name.Equals(nameof(SpringIn), StringComparison.OrdinalIgnoreCase))
+					return SpringIn;
+				if (name.Equals(nameof(SpringOut), StringComparison.OrdinalIgnoreCase))
+					return SpringOut;
+				if (name.Equals(nameof(Hold), StringComparison.OrdinalIgnoreCase))
+					return Hold;
+
+				return null;
+			}
 		}
 
 		public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
@@ -57,6 +82,11 @@ namespace Microsoft.Maui.Converters
 			if (value is not Easing easing)
 			{
 				throw new NotSupportedException();
+			}
+
+			if (easing.Syntax is string syntax)
+			{
+				return syntax;
 			}
 
 			return easing switch
@@ -94,7 +124,11 @@ namespace Microsoft.Maui.Converters
 			"BounceOut",
 			"BounceIn",
 			"SpringIn",
-			"SpringOut"
+			"SpringOut",
+			"Hold",
+			"CubicBezier(0.25, 0.1, 0.25, 1)",
+			"Spring(0.2)",
+			"Steps(4)"
 			});
 	}
 }

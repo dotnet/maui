@@ -133,6 +133,7 @@
                                      TextColor="{AppThemeBinding Light=Blue, Dark=Red}"
                                      BackgroundColor="{AppThemeBinding Light=Green, Dark=Yellow}"
                                      CancelButtonColor="{AppThemeBinding Light=Blue, Dark=Red}"
+                                     ClearButtonVisibility="PlatformDefault"
                                      PlaceholderColor="{AppThemeBinding Light=Gray, Dark=Silver}"
                                      IsCursorVisible="False"
                                      IsSpellCheckEnabled="False"

@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -793,8 +792,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			// The shared brush must have zero subscribers to InvalidateGradientBrushRequested.
 			// If the renderer/manager leaked, it would still be subscribed here.
-			var brushInvocationList = GetGradientBrushInvocationList(sharedBrush);
-			Assert.Empty(brushInvocationList);
+			Assert.Empty(sharedBrush.GetInvalidateGradientBrushRequestedInvocationList());
 		}
 
 		// https://github.com/dotnet/maui/issues/35469
@@ -838,15 +836,12 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AssertionExtensions.WaitForGC(handlerRef);
 
-			var brushInvocationList = GetGradientBrushInvocationList(sharedBrush);
-			Assert.Empty(brushInvocationList);
+			Assert.Empty(sharedBrush.GetInvalidateGradientBrushRequestedInvocationList());
 		}
 
 
 		// https://github.com/dotnet/maui/issues/35469
-		// Verifies that after a modal TabbedPage is popped, the shared GradientBrush
-		// has zero subscribers. DisconnectHandlers is NOT called on modal pop, so the
-		// fix must explicitly unsubscribe via the Disappearing/ViewDidDisappear lifecycle hook.
+		// Verify modal pop removes the subscription without explicit handler cleanup by the test.
 		[Fact(DisplayName = "TabbedPage GradientBrush subscriber is removed after modal pop")]
 		public async Task TabbedPageGradientBrushSubscriberRemovedAfterModalPop()
 		{
@@ -878,28 +873,13 @@ namespace Microsoft.Maui.DeviceTests
 
 #if !WINDOWS // On Windows, InvalidateGradientBrushRequested is not wired to the TabbedPage renderer/manager, so it is never subscribed.
 				// Confirm the brush has exactly one subscriber while the page is live.
-				Assert.Single(GetGradientBrushInvocationList(sharedBrush));
+				Assert.Single(sharedBrush.GetInvalidateGradientBrushRequestedInvocationList());
 #endif
 
 				await navPage.Navigation.PopModalAsync();
 
-				// After pop completes, Disappearing/ViewDidDisappear must have fired
-				// and explicitly unsubscribed from the brush.
-				var invocationList = GetGradientBrushInvocationList(sharedBrush);
-				Assert.Empty(invocationList);
+				Assert.Empty(sharedBrush.GetInvalidateGradientBrushRequestedInvocationList());
 			});
-		}
-
-		static System.Delegate[] GetGradientBrushInvocationList(GradientBrush brush)
-		{
-			var field = typeof(GradientBrush).GetField(
-				"InvalidateGradientBrushRequested",
-				BindingFlags.Instance | BindingFlags.NonPublic);
-
-			if (field is null)
-				return [];
-
-			return (field.GetValue(brush) as MulticastDelegate)?.GetInvocationList() ?? [];
 		}
 	}
 }

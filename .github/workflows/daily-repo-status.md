@@ -14,6 +14,7 @@ description: |
 # ###############################################################
 imports:
   - shared/gpt-6.1-sol.md
+  - shared/threat-detection.md
   - uses: shared/pat_pool.md
     with:
       environment: copilot-pat-pool
@@ -54,6 +55,8 @@ safe-outputs:
     labels: [report, daily-status, s/triaged]
     close-older-issues: true
 source: githubnext/agentics/workflows/daily-repo-status.md@69b5e3ae5fa7f35fa555b0a22aee14c36ab57ebb
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 ---
 
 # Daily Repo Status

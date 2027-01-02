@@ -4,7 +4,15 @@ using System.Numerics;
 namespace Microsoft.Maui.Graphics
 {
 	public class ShapeDrawable : IDrawable
+#if ANDROID
+		, Platform.IDirectDrawable
+#endif
 	{
+#if ANDROID
+		// Subclasses may reimplement IDrawable.Draw and use blend modes.
+		bool Platform.IDirectDrawable.CanDrawDirectly => GetType() == typeof(ShapeDrawable);
+#endif
+
 		WeakReference<IShapeView>? _shapeView;
 		public ShapeDrawable()
 		{
@@ -63,7 +71,7 @@ namespace Microsoft.Maui.Graphics
 			if (shape == null)
 				return;
 
-			PathF? path = shape.PathForBounds(rect);
+			PathF? path = GetPath(shape, rect);
 
 			if (path == null)
 				return;
@@ -76,9 +84,27 @@ namespace Microsoft.Maui.Graphics
 			DrawStrokePath(canvas, path, origin);
 		}
 
-		void DrawStrokePath(ICanvas canvas, PathF path, PointF origin)
+#if WINDOWS
+		// Windows doesn't draw reusable paths, because its canvas keeps device-dependent geometry with the path it draws.
+		static PathF? GetPath(IShape shape, RectF bounds) => shape.PathForBounds(bounds);
+#else
+		PathF? GetPath(IShape shape, RectF bounds)
 		{
-			if (ShapeView == null || ShapeView.Shape == null || ShapeView.StrokeThickness <= 0 || ShapeView.Stroke == null)
+			// A reusable path is only drawn, as long as there's no render transform to apply to it.
+			if (RenderTransform is null && shape is IShapeWithReusablePath shapeWithReusablePath)
+				return shapeWithReusablePath.GetReusablePathForBounds(bounds);
+
+			return shape.PathForBounds(bounds);
+		}
+#endif
+
+		void DrawStrokePath(ICanvas canvas, RectF dirtyRect, PathF path)
+		{
+			if (ShapeView == null || ShapeView.Shape == null || ShapeView.StrokeThickness <= 0)
+				return;
+
+			var stroke = ShapeView.Stroke;
+			if (stroke == null)
 				return;
 
 			canvas.SaveState();
@@ -96,14 +122,39 @@ namespace Microsoft.Maui.Graphics
 				canvas.StrokeDashOffset = ShapeView.StrokeDashOffset;
 				canvas.MiterLimit = ShapeView.StrokeMiterLimit;
 
-				// Map a stroke gradient to the shape geometry rather than the full dirty rect.
-				canvas.SetFillPaint(stroke, path.Bounds);
-				canvas.DrawPath(path);
-			}
-			finally
-			{
-				canvas.RestoreState();
-			}
+			// Set Stroke
+			// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
+			canvas.StrokeColor = stroke.ToColor();
+
+			// Set StrokeLineCap
+			var strokeLineCap = ShapeView.StrokeLineCap;
+			canvas.StrokeLineCap = strokeLineCap;
+
+			// Set StrokeLineJoin
+			var strokeLineJoin = ShapeView.StrokeLineJoin;
+			canvas.StrokeLineJoin = strokeLineJoin;
+
+			// Set StrokeDashPattern
+			var strokeDashPattern = ShapeView.StrokeDashPattern;
+			canvas.StrokeDashPattern = strokeDashPattern;
+
+			// Set StrokeDashOffset	
+			var strokeDashOffset = ShapeView.StrokeDashOffset;
+			canvas.StrokeDashOffset = strokeDashOffset;
+
+			// Set StrokeMiterLimit
+			var strokeMiterLimit = ShapeView.StrokeMiterLimit;
+			canvas.MiterLimit = strokeMiterLimit;
+
+			// Use SetFillPaint to configure gradient state (shader/CGGradient)
+			// which PlatformDrawPath will apply to the stroke rendering.
+			// Use path.Bounds so the gradient maps to the shape geometry,
+			// not the full dirty rect (which would misalign gradients on
+			// shapes that don't fill the entire view).
+			canvas.SetFillPaint(stroke, path.Bounds);
+			canvas.DrawPath(path);
+
+			canvas.RestoreState();
 		}
 
 		void DrawFillPath(ICanvas canvas, RectF dirtyRect, PathF path, PointF origin)
@@ -130,11 +181,36 @@ namespace Microsoft.Maui.Graphics
 			}
 		}
 
-		static void ApplyRenderingOffset(ICanvas canvas, PointF origin)
-		{
-			if (origin.X != 0 || origin.Y != 0)
-				canvas.Translate(-origin.X, -origin.Y);
+			// Set Fill
+			var fillPaint = GetFillPaint(ShapeView);
+
+			if (fillPaint != null)
+				canvas.SetFillPaint(fillPaint, dirtyRect);
+
+			canvas.FillPath(path);
+
+			canvas.RestoreState();
 		}
+
+#if ANDROID
+		// Only passed to the canvas, which reads its color right away.
+		SolidPaint? _solidFill;
+
+		Paint? GetFillPaint(IShapeView shapeView)
+		{
+			// A plain color fill would otherwise need a new paint whenever the color changes.
+			if (shapeView is IShapeViewWithSolidFill { SolidFillColor: { } color })
+			{
+				var paint = _solidFill ??= new SolidPaint();
+				paint.Color = color;
+				return paint;
+			}
+
+			return shapeView.Fill ?? shapeView.Background;
+		}
+#else
+		static Paint? GetFillPaint(IShapeView shapeView) => shapeView.Fill ?? shapeView.Background;
+#endif
 
 		void ClipPath(ICanvas canvas, PathF path)
 		{

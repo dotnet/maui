@@ -8,8 +8,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class Application
 	{
 		/// <summary>Bindable property for attached property <c>ImageDirectory</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty ImageDirectoryProperty =
-			BindableProperty.Create("ImageDirectory", typeof(string), typeof(FormsElement), string.Empty,
+			BindableProperty<string>.CreateCompatible("ImageDirectory", typeof(FormsElement), string.Empty,
 				propertyChanged: OnImageDirectoryChanged);
 
 		/// <summary>Sets the directory path for application images on Windows.</summary>
@@ -17,7 +18,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="value">The directory path.</param>
 		public static void SetImageDirectory(BindableObject element, string value)
 		{
-			element.SetValue(ImageDirectoryProperty, value);
+			element.SetValue((BindableProperty<string>)ImageDirectoryProperty, value);
 		}
 
 		/// <summary>Gets the directory path for application images on Windows.</summary>
@@ -25,7 +26,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The image directory path.</returns>
 		public static string GetImageDirectory(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (string)config.Element.GetValue(ImageDirectoryProperty);
+			return config.Element.GetValue((BindableProperty<string>)ImageDirectoryProperty);
 		}
 
 		/// <summary>Gets the directory path for application images on Windows.</summary>
@@ -33,7 +34,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The image directory path.</returns>
 		public static string GetImageDirectory(BindableObject element)
 		{
-			return (string)element.GetValue(ImageDirectoryProperty);
+			return element.GetValue((BindableProperty<string>)ImageDirectoryProperty);
 		}
 
 		/// <summary>Sets the directory path for application images on Windows.</summary>
@@ -43,7 +44,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetImageDirectory(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, string value)
 		{
-			config.Element.SetValue(ImageDirectoryProperty, value);
+			config.Element.SetValue((BindableProperty<string>)ImageDirectoryProperty, value);
 			return config;
 		}
 

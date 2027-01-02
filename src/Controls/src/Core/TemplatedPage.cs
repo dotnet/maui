@@ -9,19 +9,22 @@ namespace Microsoft.Maui.Controls
 	public class TemplatedPage : Page, IControlTemplated
 	{
 		/// <summary>Bindable property for <see cref="ControlTemplate"/>.</summary>
-		public static readonly BindableProperty ControlTemplateProperty = BindableProperty.Create(nameof(ControlTemplate), typeof(ControlTemplate), typeof(TemplatedPage), null,
+		[BindableProperty<ControlTemplate>]
+		public static readonly BindableProperty ControlTemplateProperty = BindableProperty<ControlTemplate>.CreateCompatible(nameof(ControlTemplate), typeof(TemplatedPage), null,
 			propertyChanged: TemplateUtilities.OnControlTemplateChanged);
 
 		/// <summary>Gets or sets the control template used to render the page. This is a bindable property.</summary>
 		public ControlTemplate ControlTemplate
 		{
-			get { return (ControlTemplate)GetValue(ControlTemplateProperty); }
-			set { SetValue(ControlTemplateProperty, value); }
+			get { return GetValue((BindableProperty<ControlTemplate>)ControlTemplateProperty); }
+			set { SetValue((BindableProperty<ControlTemplate>)ControlTemplateProperty, value); }
 		}
 
 		IReadOnlyList<Element> IControlTemplated.InternalChildren => InternalChildren;
 
 		Element IControlTemplated.TemplateRoot { get; set; }
+
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
 
 		protected override LayoutConstraint ComputeConstraintForView(View view)
 		{

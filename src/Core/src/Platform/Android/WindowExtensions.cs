@@ -227,35 +227,8 @@ namespace Microsoft.Maui
 
 			public void UpdateStatusBarColor(Window window, Color? color)
 			{
-#pragma warning disable CA1422 // System bar color APIs still apply to older Android versions and are harmless on newer versions.
-				if (color?.Alpha > 0)
-				{
-					var currentColor = window.StatusBarColor;
-					var platformColor = color.ToPlatform();
-					var requestedColor = platformColor.ToArgb();
-					if (currentColor == requestedColor)
-					{
-						return;
-					}
-
-					// Edge-to-edge configuration can set the native color after the window handler connects.
-					if (currentColor != _statusBarColorOverride)
-					{
-						_statusBarColorBeforeOverride = currentColor;
-					}
-
-					window.SetStatusBarColor(platformColor);
-					_statusBarColorOverride = requestedColor;
-				}
-				else if (_statusBarColorOverride is int appliedColor)
-				{
-					if (window.StatusBarColor == appliedColor)
-					{
-						window.SetStatusBarColor(new AColor(_statusBarColorBeforeOverride));
-					}
-
-					_statusBarColorOverride = null;
-				}
+#pragma warning disable CA1422 // Restores the color captured from the obsolete Window.StatusBarColor
+				window.SetStatusBarColor(new AColor(_statusBarColor));
 #pragma warning restore CA1422
 			}
 
@@ -276,7 +249,9 @@ namespace Microsoft.Maui
 					}
 				}
 
+#pragma warning disable CA1422 // Restores the color captured from the obsolete Window.NavigationBarColor
 				window.SetNavigationBarColor(restoreColor);
+#pragma warning restore CA1422
 			}
 		}
 	}

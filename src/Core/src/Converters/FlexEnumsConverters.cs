@@ -360,11 +360,7 @@ namespace Microsoft.Maui.Converters
 			}
 
 			var value =
-#if NETSTANDARD2_0 // sigh
-				strValue.Substring(0, strValue.Length - 1);
-#else
 				strValue.AsSpan(0, strValue.Length - 1);
-#endif
 
 			return float.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out relflex);
 		}

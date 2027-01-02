@@ -28,7 +28,7 @@ public static class UIWindowExtensions
 	class UINSWindow
 	{
 		[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-		static extern void void_objc_msgSend_CGRect_bool_bool(IntPtr receiver, IntPtr selector, CGRect arg1, bool arg2, bool arg3);
+		static unsafe extern void void_objc_msgSend_CGRect_bool_bool(IntPtr receiver, IntPtr selector, CGRect arg1, bool arg2, bool arg3);
 
 		static NativeHandle? nsApplicationHandle;
 		static NativeHandle NSApplicationHandle =>
@@ -69,7 +69,12 @@ public static class UIWindowExtensions
 				frame.Width / 1.3,
 				frame.Height / 1.3);
 
-			void_objc_msgSend_CGRect_bool_bool(Handle.Handle, SetFrameSelector.Handle, frame, display, animate);
+			// SAFETY: Handle is an NSWindow found in NSApplication.windows and setFrame:display:animate: takes
+			// (NSRect, BOOL, BOOL), matching this objc_msgSend signature.
+			unsafe
+			{
+				void_objc_msgSend_CGRect_bool_bool(Handle.Handle, SetFrameSelector.Handle, frame, display, animate);
+			}
 		}
 
 		internal static UINSWindow? From(UIWindow uiWindow)

@@ -1,1 +1,3 @@
 #nullable enable
+override Microsoft.Maui.Graphics.Win2D.W2DCanvas.Dispose() -> void
+override Microsoft.Maui.Graphics.Win2D.W2DCanvas.PlatformSetTransform(System.Numerics.Matrix3x2 transform) -> void

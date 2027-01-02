@@ -1,4 +1,6 @@
 ---
+# The PR number in the run name lets .github/scripts/token-usage-report.js attribute AI credits to PRs.
+run-name: "Copilot Review Run Tests Mai #${{ github.event.issue.number || inputs.pr_number }}"
 description: "/review run-tests, second model: MAI Code 2 selects UI and/or device tests from the same context as GPT-6.2 Sol; the union of both selections runs."
 
 imports:
@@ -27,6 +29,10 @@ on:
         required: true
       requested_by:
         description: Maintainer who started maui-expert-autopilot (forwarded from copilot-review-run-tests)
+        type: string
+        required: false
+      origin:
+        description: readiness when the readiness gate requested the run (forwarded from copilot-review-run-tests)
         type: string
         required: false
   # The dispatching token is the run-tests workflow's own; the source run is verified below.
@@ -98,7 +104,7 @@ jobs:
   # proposal and then exit non-zero; only hand over without one when nothing was dispatched.
   run-tests-fallback:
     needs: [pre_activation, activation, agent, run_selected_ui_tests]
-    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && needs.agent.result == 'failure' && needs.run_selected_ui_tests.result != 'success' }}
+    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && (needs.agent.result == 'failure' || needs.agent.result == 'success') && needs.run_selected_ui_tests.result != 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -111,9 +117,10 @@ jobs:
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REQUESTED_BY: ${{ inputs.requested_by }}
+          ORIGIN: ${{ inputs.origin }}
         run: |
           gh workflow run review-run-tests-dispatch.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-            -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+            -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 safe-outputs:
   report-failure-as-issue: false
@@ -202,9 +209,10 @@ safe-outputs:
             SOURCE_RUN_ID: ${{ github.event.inputs.source_run_id }}
             DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
             REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+            ORIGIN: ${{ github.event.inputs.origin }}
           run: |
             gh workflow run review-run-tests-dispatch.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-              -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+              -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 tools:
   github:
@@ -218,6 +226,8 @@ concurrency:
   cancel-in-progress: false
 
 timeout-minutes: 20
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 steps:
   - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

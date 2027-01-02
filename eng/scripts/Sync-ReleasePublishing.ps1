@@ -73,18 +73,18 @@ function Fetch-PublishingCommit {
 
 <#
 .SYNOPSIS
-Returns verified evidence when a stable GitHub Release for this SR is tagged at
-the exact live release head and that head has exactly the tree of this receipt
-generation's reviewed servicing merge. The published lane is then reported
-instead of being re-signed or re-verified against later integration history;
-a superseding generation with different content is never treated as published.
+Verifies that a stable GitHub Release tag matches this receipt generation's
+reviewed servicing tree. The current cycle requires the tag at the live release
+head; older cycles can use the immutable tag without certifying the live head.
 #>
 function Get-PublishedReleaseLane {
     param([int] $Sr, [string] $LiveCommit, [string] $SourceCommit)
     if ($SandboxPrefix) { return $null }
     Fetch-PublishingCommit @($LiveCommit, $SourceCommit)
-    if ((Invoke-PublishingGit @('rev-parse', "$($LiveCommit)^{tree}")) -cne
-        (Invoke-PublishingGit @('rev-parse', "$($SourceCommit)^{tree}"))) { return $null }
+    $sourceTree = Invoke-PublishingGit @('rev-parse', "$($SourceCommit)^{tree}")
+    $liveTree = Invoke-PublishingGit @('rev-parse', "$($LiveCommit)^{tree}")
+    $historical = $Sr -lt $roles.currentSr
+    if (!$historical -and $liveTree -cne $sourceTree) { return $null }
     $major = $roles.releaseBand.Split('.')[0]
     $pages = @(Invoke-PublishingApi @('repos/dotnet/maui/releases?per_page=100', '--paginate', '--slurp'))
     foreach ($page in $pages) {
@@ -98,10 +98,17 @@ function Get-PublishedReleaseLane {
             for ($depth = 0; $object.type -ceq 'tag' -and $depth -lt 4; $depth++) {
                 $object = (Invoke-PublishingApi @("repos/dotnet/maui/git/tags/$($object.sha)")).object
             }
-            if ($object.type -cne 'commit' -or $object.sha -cne $LiveCommit) { continue }
-            $content = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $LiveCommit -Path 'eng/Versions.props'
+            if ($object.type -cne 'commit' -or $object.sha -cnotmatch '^[0-9a-f]{40}$') { continue }
+            $tagTree = $liveTree
+            if ($object.sha -cne $LiveCommit) {
+                if (!$historical) { continue }
+                Fetch-PublishingCommit @($object.sha)
+                $tagTree = Invoke-PublishingGit @('rev-parse', "$($object.sha)^{tree}")
+            }
+            if ($tagTree -cne $sourceTree) { continue }
+            $content = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $object.sha -Path 'eng/Versions.props'
             $verified = Get-MauiVerifiedPublishedVersion -Release $published -VersionContent $content `
-                -ReleaseBand $roles.releaseBand -CurrentSr $roles.currentSr -TagCommit $LiveCommit
+                -ReleaseBand $roles.releaseBand -CurrentSr $roles.currentSr -TagCommit $object.sha
             if ($verified.sr -eq $Sr) { return $verified }
         }
     }
@@ -142,6 +149,15 @@ function Get-ReleaseAzureHeaders {
         $tokenResponse = Invoke-RestMethod -Method Post `
             -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" `
             -ContentType 'application/x-www-form-urlencoded' -Body $body -TimeoutSec 60
+    } catch {
+        $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { [string]$_.ErrorDetails.Message } else { $_.Exception.Message }
+        $code = if ($detail -match 'AADSTS(\d+)') { $Matches[1] } else { 'unknown' }
+        $cause = switch ($code) {
+            '700213' { "Entra has no federated credential for this run's subject (ref '$env:GITHUB_REF'). Only runs on trusted main can sign in; rerun the workflow on main." }
+            '53003' { 'Entra Conditional Access blocked token issuance to the release identity on GitHub-hosted runners. An identity administrator must allow the AZDO_TRIGGER_CLIENT_ID service principal, or a maintainer with dnceng access performs the internal step manually.' }
+            default { 'Verify the existing federated identity, its Conditional Access policy and its internal pipeline access, without adding a PAT.' }
+        }
+        throw "Azure DevOps sign-in failed (AADSTS$code). $cause"
     } finally {
         $body.client_assertion = $null
         $oidcToken = $null
@@ -206,7 +222,8 @@ function Sync-PublishingNightlyMirror {
     $null = Get-MauiReleaseVersionContent -Content $content -ReleaseBand $roles.releaseBand `
         -Sr $roles.currentSr -Role candidate
     $version = Get-MauiReleaseVersion -Content $content
-    if ($version.stable -or $version.label -cne 'ci.main' -or !$version.branchDerivedLabels -or $version.labelSandboxPrefix) {
+    if ($version.stable -or $version.label -cnotin @('ci.main', 'ci.inflight') -or
+        !$version.branchDerivedLabels -or $version.labelSandboxPrefix) {
         throw 'The nightly candidate must retain production CI/non-stable branch-derived branding.'
     }
     $mirrorUrl = 'https://dev.azure.com/dnceng/internal/_git/dotnet-maui'
@@ -445,6 +462,11 @@ function Get-PublishingReleaseSource {
                     'push', '--quiet', '--', $roles.repository, "$($prepared.sha):refs/heads/$uploadBranch")
                 $null = Invoke-PublishingApi @('repos/dotnet/maui/git/refs', '--method', 'POST',
                     '-f', "ref=refs/heads/$servicingHead", '-f', "sha=$($prepared.sha)")
+            } catch {
+                # GitHub can refuse the Actions token's ref writes; the commit is on GitHub via the receipt.
+                $command = "gh api repos/dotnet/maui/git/refs --method POST -f ref=refs/heads/$servicingHead -f sha=$($prepared.sha)"
+                Write-Host "::error title=Manual release branch creation required::$command"
+                throw "Could not create servicing head '$servicingHead' ($_). A maintainer can create it at the prepared commit, then rerun Prepare signed release publication: $command"
             } finally {
                 $uploaded = @(Get-PublishingRefs $uploadBranch)
                 if ($uploaded.Count) {
@@ -562,8 +584,10 @@ try {
             $record.fixBranch -cne $roles.fixBranch -or $record.featureBranch -cne $roles.featureBranch) {
             throw 'Publishing receipt disagrees with the trusted release train.'
         }
+        $legacyInflight = @{}
+        if ('inflightSha' -in $record.plan.PSObject.Properties.Name) { $legacyInflight.Inflight = $record.plan.inflightSha }
         $verifiedPlan = New-MauiReleaseNextLanePlan -RepositoryPath $RepositoryPath -ReleaseBand $roles.releaseBand `
-            -Sr $sr -Merge $record.plan.mergeSha -Candidate $record.plan.candidateSha -Inflight $record.plan.inflightSha `
+            -Sr $sr -Merge $record.plan.mergeSha -Candidate $record.plan.candidateSha @legacyInflight `
             -SandboxPrefix $SandboxPrefix
         $verifiedRecord = [ordered]@{
             schemaVersion = 1; scope = $scope; releaseBand = $roles.releaseBand; sr = $sr
@@ -604,7 +628,7 @@ try {
                 $entry.liveReleaseSha = $release[0].sha
                 $entry.publishedRelease = $published
                 $entry.publicPublicationApprovalRequired = $false
-                $entry.status = 'published'
+                $entry.status = if ($published.commit -ceq $release[0].sha) { 'published' } else { 'published-cut-release-head-moved' }
                 continue
             }
         }
@@ -654,7 +678,18 @@ try {
             throw 'The reviewed staging ref moved before signed dispatch; retry from a verified snapshot.'
         }
         Assert-PublishingSourceCurrent -Plan $verifiedPlan -Record $record -ReceiptSha $receipt.sha
-        if (!$azureHeaders) { $azureHeaders = Get-ReleaseAzureHeaders }
+        if (!$azureHeaders) {
+            try {
+                $azureHeaders = Get-ReleaseAzureHeaders
+            } catch {
+                $manual = "Manual fallback for the verified cut: make internal mirror dnceng/internal dotnet-maui 'refs/heads/$branch' point at $commit; " +
+                    "queue pipeline dotnet-maui (definition 1095) on '$branch' at $commit; after it succeeds, queue definition 1445 on internal main with " +
+                    "commitHash=$commit pushWorkloadSet=true pushNugetOrg=true pushPackages=false, and approve customer publication separately. " +
+                    'Later runs recognize those exact-source builds and never queue duplicates.'
+                Write-Host "::error title=Signed release dispatch needs a maintainer::$($_.Exception.Message) $manual"
+                throw "$($_.Exception.Message) $manual"
+            }
+        }
         $definition = Invoke-ReleaseAzure 'build/definitions/1095?api-version=7.1'
         if ($definition.repository.id -cne $mirrorId -or $definition.repository.type -cne 'TfsGit' -or
             $definition.process.yamlFilename -cne 'eng/pipelines/ci-official.yml') {

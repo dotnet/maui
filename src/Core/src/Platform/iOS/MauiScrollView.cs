@@ -118,6 +118,8 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal ICrossPlatformLayout? CrossPlatformLayout => ((ICrossPlatformLayoutBacking)this).CrossPlatformLayout;
 
+		internal WeakReference<MauiRefreshIndicatorHost>? RefreshIndicatorInsetObserver { get; set; }
+
 		/// <summary>
 		/// Initializes a new instance of the MauiScrollView class.
 		/// </summary>
@@ -188,6 +190,8 @@ namespace Microsoft.Maui.Platform
 			// (keyboard, rotation, an auto-hiding bar), and the reported scroll offsets are
 			// derived from the inset, so they would go stale by the delta
 			(CrossPlatformLayout as IScrollViewportProvider)?.NotifyInsetsChanged();
+			if (RefreshIndicatorInsetObserver?.TryGetTarget(out var indicator) == true)
+				indicator.Sync();
 		}
 
 		/// <summary>

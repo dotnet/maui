@@ -15,12 +15,14 @@ namespace Microsoft.Maui.Controls
 	public sealed class ShellContentQueryParameter : Element
 	{
 		/// <summary>Bindable property for <see cref="Name"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty NameProperty =
-			BindableProperty.Create(nameof(Name), typeof(string), typeof(ShellContentQueryParameter), default(string));
+			BindableProperty<string?>.CreateCompatible(nameof(Name), typeof(ShellContentQueryParameter), default(string));
 
 		/// <summary>Bindable property for <see cref="Value"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty ValueProperty =
-			BindableProperty.Create(nameof(Value), typeof(object), typeof(ShellContentQueryParameter));
+			BindableProperty<object?>.CreateCompatible(nameof(Value), typeof(ShellContentQueryParameter));
 
 		/// <summary>
 		/// Gets or sets the query parameter name.
@@ -28,8 +30,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>A parameter with a <see langword="null"/> or empty name is ignored.</remarks>
 		public string? Name
 		{
-			get => (string?)GetValue(NameProperty);
-			set => SetValue(NameProperty, value);
+			get => GetValue((BindableProperty<string?>)NameProperty);
+			set => SetValue((BindableProperty<string?>)NameProperty, value);
 		}
 
 		/// <summary>

@@ -1,3 +1,4 @@
+using System;
 using Android.Content;
 using Android.Content.Res;
 using AndroidX.Core.Content;
@@ -12,6 +13,15 @@ namespace Microsoft.Maui.Platform
 	public static class ColorExtensions
 	{
 		public static AColor ToPlatform(this Color self) => self.AsColor();
+
+		internal static AColor ToPlatformWithAlpha(this Color self, float alpha)
+		{
+			var color = self.ToPlatform();
+			if (Math.Abs(alpha - self.Alpha) < GeometryUtil.Epsilon)
+				return color;
+
+			return new AColor(color.R, color.G, color.B, (int)(alpha.Clamp(0, 1) * 255f));
+		}
 
 		public static AColor ToPlatform(this Color self, int defaultColorResourceId, Context context)
 			=> self?.ToPlatform() ?? new AColor(ContextCompat.GetColor(context, defaultColorResourceId));

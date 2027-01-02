@@ -8,20 +8,22 @@
 		/// <summary>
 		/// Bindable property for <see cref="Modifiers"/>.
 		/// </summary>
-		public static readonly BindableProperty ModifiersProperty = BindableProperty.Create(nameof(Modifiers), typeof(KeyboardAcceleratorModifiers), typeof(KeyboardAccelerator), KeyboardAcceleratorModifiers.None);
+		[BindableProperty<KeyboardAcceleratorModifiers>]
+		public static readonly BindableProperty ModifiersProperty = BindableProperty<KeyboardAcceleratorModifiers>.CreateCompatible(nameof(Modifiers), typeof(KeyboardAccelerator), KeyboardAcceleratorModifiers.None);
 
 		/// <summary>
 		/// Bindable property for <see cref="Key"/>.
 		/// </summary>
-		public static readonly BindableProperty KeyProperty = BindableProperty.Create(nameof(Key), typeof(string), typeof(KeyboardAccelerator), null);
+		[BindableProperty<string>]
+		public static readonly BindableProperty KeyProperty = BindableProperty<string?>.CreateCompatible(nameof(Key), typeof(KeyboardAccelerator), null);
 
 		/// <summary>
 		/// Identifies the modifiers for the keyboard accelerator.
 		/// </summary>
 		public KeyboardAcceleratorModifiers Modifiers
 		{
-			get => (KeyboardAcceleratorModifiers)GetValue(ModifiersProperty);
-			set => SetValue(ModifiersProperty, value);
+			get => GetValue((BindableProperty<KeyboardAcceleratorModifiers>)ModifiersProperty);
+			set => SetValue((BindableProperty<KeyboardAcceleratorModifiers>)ModifiersProperty, value);
 		}
 
 		/// <summary>
@@ -29,8 +31,8 @@
 		/// </summary>
 		public string? Key
 		{
-			get => (string?)GetValue(KeyProperty);
-			set => SetValue(KeyProperty, value);
+			get => GetValue((BindableProperty<string?>)KeyProperty);
+			set => SetValue((BindableProperty<string?>)KeyProperty, value);
 		}
 	}
 }

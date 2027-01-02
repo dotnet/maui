@@ -75,6 +75,17 @@ internal partial class MauiItemsView
 
 	RoutedEventHandler? _deferredWireHandler;
 
+	// Cached so the per-container subscribe/unsubscribe in ElementPrepared/ElementClearing
+	// doesn't allocate a new delegate for each instance method-group conversion.
+	global::Windows.Foundation.TypedEventHandler<UIElement, UI.Xaml.DragStartingEventArgs>? _dragStartingHandler;
+	global::Windows.Foundation.TypedEventHandler<UIElement, UI.Xaml.DropCompletedEventArgs>? _dropCompletedHandler;
+
+	global::Windows.Foundation.TypedEventHandler<UIElement, UI.Xaml.DragStartingEventArgs> DragStartingHandler =>
+		_dragStartingHandler ??= ItemContainer_DragStarting;
+
+	global::Windows.Foundation.TypedEventHandler<UIElement, UI.Xaml.DropCompletedEventArgs> DropCompletedHandler =>
+		_dropCompletedHandler ??= ItemContainer_DropCompleted;
+
 	// Cached insertion-indicator fade-in animation (created once in OnApplyTemplate).
 	Microsoft.UI.Xaml.Media.Animation.Storyboard? _insertionFadeStoryboard;
 	Microsoft.UI.Xaml.Media.Animation.DoubleAnimation? _insertionHeadFadeIn;
@@ -256,8 +267,8 @@ internal partial class MauiItemsView
 				if (VisualTreeHelper.GetChild(repeater, i) is ItemContainer ic)
 				{
 					ic.CanDrag = false;
-					ic.DragStarting -= ItemContainer_DragStarting;
-					ic.DropCompleted -= ItemContainer_DropCompleted;
+					ic.DragStarting -= DragStartingHandler;
+					ic.DropCompleted -= DropCompletedHandler;
 					// Clear the card Background set in ApplyDragAffordance so the
 					// container falls back to the transparent ThemeResource (#13197).
 					RemoveDragGhostAppearance(ic);
@@ -346,10 +357,10 @@ internal partial class MauiItemsView
 			wrapper.IsHeaderOrFooter;
 
 		itemContainer.CanDrag = !isHeaderOrFooter;
-		itemContainer.DragStarting -= ItemContainer_DragStarting;
+		itemContainer.DragStarting -= DragStartingHandler;
 		if (!isHeaderOrFooter)
 		{
-			itemContainer.DragStarting += ItemContainer_DragStarting;
+			itemContainer.DragStarting += DragStartingHandler;
 		}
 
 		// Set the Fluent card background as a LOCAL dependency-property value so that:
@@ -377,11 +388,11 @@ internal partial class MauiItemsView
 		if (args.Element is ItemContainer itemContainer)
 		{
 			itemContainer.CanDrag = false;
-			itemContainer.DragStarting -= ItemContainer_DragStarting;
+			itemContainer.DragStarting -= DragStartingHandler;
 			// Unsubscribe DropCompleted — it is a one-shot handler wired during
 			// DragStarting and must be removed here so that a recycled container
 			// doesn't carry a stale subscription into its next use.
-			itemContainer.DropCompleted -= ItemContainer_DropCompleted;
+			itemContainer.DropCompleted -= DropCompletedHandler;
 			itemContainer.Tag = null;
 
 			// If the container being cleared is the one currently hidden as the drag
@@ -437,8 +448,8 @@ internal partial class MauiItemsView
 
 		// Make sure the drop-completed handler is wired exactly once so the source
 		// container's opacity is restored on success, cancel, or escape.
-		itemContainer.DropCompleted -= ItemContainer_DropCompleted;
-		itemContainer.DropCompleted += ItemContainer_DropCompleted;
+		itemContainer.DropCompleted -= DropCompletedHandler;
+		itemContainer.DropCompleted += DropCompletedHandler;
 
 		// WinUI captures the drag ghost from the compositor tree BEFORE DragStarting
 		// fires — no DragStarting-based approach (sync, deferral, RenderTargetBitmap)
@@ -464,7 +475,7 @@ internal partial class MauiItemsView
 	{
 		if (sender is ItemContainer itemContainer)
 		{
-			itemContainer.DropCompleted -= ItemContainer_DropCompleted;
+			itemContainer.DropCompleted -= DropCompletedHandler;
 		}
 
 		// DropCompleted fires on ALL drag-end paths: success (drop inside list),
@@ -1329,7 +1340,7 @@ internal partial class MauiItemsView
 			// (drag-reorder disabled) — the two paths that actually require the cleanup.
 			_sourceContainer.Opacity = 1;
 			_sourceContainer.IsHitTestVisible = true;
-			_sourceContainer.DropCompleted -= ItemContainer_DropCompleted;
+			_sourceContainer.DropCompleted -= DropCompletedHandler;
 			_sourceContainer = null;
 		}
 

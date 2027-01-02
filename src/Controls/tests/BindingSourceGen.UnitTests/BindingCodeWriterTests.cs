@@ -126,11 +126,15 @@ public class BindingCodeWriterTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 3,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "A"),
-                                new(static source => source.A, "B"),
-                                new(static source => source.A?.B, "C"),
+                                if (source is null) return;
+                                listeners.Listen(source, "A");
+                                if (source.A is not { } part1) return;
+                                listeners.Listen(part1, "B");
+                                if (source.A?.B is not { } part2) return;
+                                listeners.Listen(part2, "C");
                             })
                             {
                             	Mode = mode,
@@ -200,11 +204,15 @@ public class BindingCodeWriterTests
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
                     getter: source => (getter(source), true),
                     setter,
-                    handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                    listenerCount: 3,
+                    subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                     {
-                        new(static source => source, "A"),
-                        new(static source => source.A, "B"),
-                        new(static source => source.A?.B, "C"),
+                        if (source is null) return;
+                        listeners.Listen(source, "A");
+                        if (source.A is not { } part1) return;
+                        listeners.Listen(part1, "B");
+                        if (source.A?.B is not { } part2) return;
+                        listeners.Listen(part2, "C");
                     })
                     {
                     	Mode = mode,
@@ -261,18 +269,26 @@ public class BindingCodeWriterTests
                 {
                     setter = static (source, value) => 
                     {
-                        source.A.B.C = value;
+                        if (source.A is {} p0
+                            && p0.B is {} p1)
+                        {
+                            p1.C = value;
+                        }
                     };
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
-                    getter: source => (getter(source), true),
+                    {{AssertExtensions.GuardedGetter("getter(source)", "source.A is {} p0 && p0.B is {} p1")}}
                     setter,
-                    handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                    listenerCount: 3,
+                    subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                     {
-                        new(static source => source, "A"),
-                        new(static source => source.A, "B"),
-                        new(static source => source.A.B, "C"),
+                        if (source is null) return;
+                        listeners.Listen(source, "A");
+                        if (source.A is not { } part1) return;
+                        listeners.Listen(part1, "B");
+                        if (source.A.B is not { } part2) return;
+                        listeners.Listen(part2, "C");
                     })
                     {
                     	Mode = mode,
@@ -334,13 +350,17 @@ public class BindingCodeWriterTests
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
-                    getter: source => (getter(source), true),
+                    {{AssertExtensions.GuardedGetter("getter(source)", "source.A is {} p0 && p0.B is {} p1")}}
                     setter,
-                    handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                    listenerCount: 3,
+                    subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                     {
-                        new(static source => source, "A"),
-                        new(static source => source.A, "B"),
-                        new(static source => source.A.B, "C"),
+                        if (source is null) return;
+                        listeners.Listen(source, "A");
+                        if (source.A is not { } part1) return;
+                        listeners.Listen(part1, "B");
+                        if (source.A.B is not { } part2) return;
+                        listeners.Listen(part2, "C");
                     })
                     {
                     	Mode = mode,
@@ -402,24 +422,31 @@ public class BindingCodeWriterTests
                             return;
                         }
                         
-                        if (source[12] is {} p0)
+                        if (source[12] is {} p0
+                            && p0["Abc"] is {} p1)
                         {
-                            p0["Abc"][0] = value;
+                            p1[0] = value;
                         }
                     };
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass?>(
-                    getter: source => (getter(source), true),
+                    {{AssertExtensions.GuardedGetter("getter(source)", """(source[12] is not {} p0 || p0["Abc"] is {} p1)""")}}
                     setter,
-                    handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                    listenerCount: 6,
+                    subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                     {
-                        new(static source => source, "Item"),
-                        new(static source => source, "Item[12]"),
-                        new(static source => source[12], "Indexer"),
-                        new(static source => source[12], "Indexer[Abc]"),
-                        new(static source => source[12]?["Abc"], "Item"),
-                        new(static source => source[12]?["Abc"], "Item[0]"),
+                        if (source is null) return;
+                        listeners.Listen(source, "Item");
+                        listeners.Listen(source, "Item[12]");
+                        if (source[12] is not { } part1) return;
+                        listeners.Listen(part1, "Indexer");
+                        if (source[12] is not { } part2) return;
+                        listeners.Listen(part2, "Indexer[Abc]");
+                        if (source[12]?["Abc"] is not { } part3) return;
+                        listeners.Listen(part3, "Item");
+                        if (source[12]?["Abc"] is not { } part4) return;
+                        listeners.Listen(part4, "Item[0]");
                     })
                     {
                     	Mode = mode,
@@ -491,14 +518,18 @@ public class BindingCodeWriterTests
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
-                    getter: source => (getter(source), true),
+                    {{AssertExtensions.GuardedGetter("getter(source)", "source.A is {} p0 && ((p0 as X) is not {} p1 || p1.B is {} p2 && ((p2 as Y) is not {} p3 || p3.C is {} p4))")}}
                     setter,
-                    handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                    listenerCount: 4,
+                    subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                     {
-                        new(static source => source, "A"),
-                        new(static source => (source.A as X), "B"),
-                        new(static source => ((source.A as X)?.B as Y), "C"),
-                        new(static source => (((source.A as X)?.B as Y)?.C as Z?), "D"),
+                        if (source is null) return;
+                        listeners.Listen(source, "A");
+                        if ((source.A as X) is not { } part1) return;
+                        listeners.Listen(part1, "B");
+                        if (((source.A as X)?.B as Y) is not { } part2) return;
+                        listeners.Listen(part2, "C");
+                        if ((((source.A as X)?.B as Y)?.C as Z?) is null) return;
                     })
                     {
                     	Mode = mode,

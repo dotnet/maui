@@ -196,7 +196,7 @@ namespace Microsoft.Maui.Controls.Platform
 			where TRecognizer : class
 		{
 			var gestures =
-				view.GestureRecognizers;
+				view.GestureRecognizersOrEmpty;
 
 			if (gestures == null)
 				return;

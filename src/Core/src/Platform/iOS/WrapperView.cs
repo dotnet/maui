@@ -10,7 +10,7 @@ using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Platform
 {
-	public partial class WrapperView : UIView, IDisposable, IUIViewLifeCycleEvents, ICrossPlatformLayoutBacking, IPlatformMeasureInvalidationController
+	public partial class WrapperView : UIView, IUIViewLifeCycleEvents, ICrossPlatformLayoutBacking, IPlatformMeasureInvalidationController
 	{
 		bool _invalidateParentWhenMovedToWindow;
 		WeakReference<ICrossPlatformLayout>? _crossPlatformLayoutReference;
@@ -54,6 +54,10 @@ namespace Microsoft.Maui.Platform
 			: base(frame)
 		{
 		}
+
+		internal virtual UIView HostedViewParent => this;
+
+		internal virtual UIView? MeasurementView => Subviews is [var child, ..] ? child : null;
 
 		internal bool IsMeasureValid(double widthConstraint, double heightConstraint)
 		{
@@ -211,17 +215,18 @@ namespace Microsoft.Maui.Platform
 			_borderView?.RemoveFromSuperview();
 		}
 
-
-		// TODO obsolete or delete this for NET9
-		public new void Dispose()
+		/// <inheritdoc/>
+		protected override void Dispose(bool disposing)
 		{
-			Disconnect();
-			base.Dispose();
+			if (disposing && Handle != NativeHandle.Zero)
+				Disconnect();
+
+			base.Dispose(disposing);
 		}
 
 		public override CGSize SizeThatFits(CGSize size)
 		{
-			var child = FirstSubview;
+			var child = MeasurementView;
 			CGSize returnSize;
 
 			if (child is null)
@@ -231,7 +236,6 @@ namespace Microsoft.Maui.Platform
 
 			else
 			{
-
 				// Calling SizeThatFits on an ImageView always returns the image's dimensions, so we need to call the extension method
 				// This also affects ImageButtons
 				if (child is UIImageView imageView)
@@ -258,7 +262,7 @@ namespace Microsoft.Maui.Platform
 
 		internal CGSize SizeThatFitsWrapper(CGSize originalSpec, double virtualViewWidth, double virtualViewHeight, IView view)
 		{
-			var child = FirstSubview;
+			var child = MeasurementView;
 			CGSize returnSize;
 			var widthConstraint = IsExplicitSet(virtualViewWidth) ? virtualViewWidth : originalSpec.Width;
 			var heightConstraint = IsExplicitSet(virtualViewHeight) ? virtualViewHeight : originalSpec.Height;
@@ -270,7 +274,6 @@ namespace Microsoft.Maui.Platform
 
 			else
 			{
-
 				if (child is UIImageView || (child is UIButton imageButton && imageButton.ImageView?.Image is not null && imageButton.CurrentTitle is null))
 				{
 					if (CrossPlatformLayout is not null)
@@ -377,18 +380,7 @@ namespace Microsoft.Maui.Platform
 
 		CALayer? GetContentLayer() => FirstSubview?.Layer;
 
-		CALayer? GetBackgroundLayer()
-		{
-			var sublayers = Layer?.Sublayers;
-			if (sublayers is null)
-				return null;
-
-			foreach (var subLayer in sublayers)
-				if (subLayer.Name == ViewExtensions.BackgroundLayerName)
-					return subLayer;
-
-			return null;
-		}
+		CALayer? GetBackgroundLayer() => Layer?.FindBackgroundSublayer();
 
 		void IPlatformMeasureInvalidationController.InvalidateAncestorsMeasuresWhenMovedToWindow()
 		{

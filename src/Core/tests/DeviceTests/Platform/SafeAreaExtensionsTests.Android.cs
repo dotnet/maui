@@ -18,19 +18,63 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		const int TopInset = 100;
 
+		[Fact]
+		public Task RealScreenSizeMatchesDisplayMetrics() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var context = MauiProgram.DefaultContext;
+				var display = context.GetActivity()?.WindowManager?.DefaultDisplay;
+				Assert.NotNull(display);
+				using var expected = new DisplayMetrics();
+#pragma warning disable CA1422 // Compare with the native API that provides the full display size.
+				display.GetRealMetrics(expected);
+#pragma warning restore CA1422
+
+				var actual = SafeAreaExtensions.GetRealScreenSize(context);
+				Assert.NotNull(actual);
+				Assert.Equal((expected.WidthPixels, expected.HeightPixels), actual.Value);
+			});
+
+		[Fact]
+		public Task RealScreenSizeIsNullWithoutAWindowManager() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var context = new NoWindowServiceContext(MauiProgram.DefaultContext);
+
+				Assert.Null(SafeAreaExtensions.GetRealScreenSize(context));
+			});
+
+		[Fact]
+		public Task RealScreenSizeThrowsWhenTheWindowServiceIsNotAWindowManager() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var context = new NonWindowManagerWindowServiceContext(MauiProgram.DefaultContext);
+
+				Assert.Throws<InvalidCastException>(() => SafeAreaExtensions.GetRealScreenSize(context));
+			});
+
 		[Theory]
-		[InlineData(0, true, TopInset)]
-		[InlineData(1, true, TopInset)]
-		[InlineData(TopInset - 1, true, TopInset)]
-		[InlineData(TopInset, true, TopInset)]
-		[InlineData(TopInset + 1, true, TopInset)]
-		[InlineData(1, false, 0)]
-		public async Task TopInsetRetainedOnlyForFullHeightTransitions(int offset, bool fullHeight, int expectedTopInset)
+		[InlineData(0, true, TopInset, false)]
+		[InlineData(1, true, TopInset, false)]
+		[InlineData(TopInset - 1, true, TopInset, false)]
+		[InlineData(TopInset, true, TopInset, false)]
+		[InlineData(TopInset + 1, true, TopInset, false)]
+		[InlineData(1, false, 0, false)]
+		[InlineData(1, false, 0, true)]
+		public async Task TopInsetRetainedOnlyForFullHeightTransitions(int offset, bool fullHeight, int expectedTopInset, bool useNewContext)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var context = MauiProgram.DefaultContext;
-				var (screenWidth, screenHeight) = GetScreenSize(context);
+				var activityContext = MauiProgram.DefaultContext;
+				using var newContext = useNewContext
+					? activityContext.CreateConfigurationContext(activityContext.Resources.Configuration)
+					: null;
+				var context = newContext ?? activityContext;
+				// Keep the new context's window-service peer alive while insets are applied.
+				using var windowService = useNewContext ? context.GetSystemService(Context.WindowService) : null;
+				if (useNewContext)
+					Assert.NotNull(windowService);
+				var (screenWidth, screenHeight) = GetScreenSize(activityContext);
 
 				var height = fullHeight ? screenHeight : screenHeight / 2;
 				var top = fullHeight ? offset : screenHeight - height + offset;
@@ -52,43 +96,231 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SoftInputDoesNotApplySystemBarInsets()
+		static WindowInsetsCompat CreateSafeAreaInsets()
 		{
-			await InvokeOnMainThreadAsync(() =>
+			using var builder = new WindowInsetsCompat.Builder();
+			using var systemBars = AInsets.Of(10, 60, 20, 30);
+			using var displayCutout = AInsets.Of(5, 70, 15, 0);
+			using var ime = AInsets.Of(0, 0, 0, 800);
+			return builder
+				.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars)
+				.SetInsets(WindowInsetsCompat.Type.DisplayCutout(), displayCutout)
+				.SetInsets(WindowInsetsCompat.Type.Ime(), ime)
+				.Build();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SafeAreaInsetsAreReadAndReplacedLikeTheBuilder(bool setImeBottom) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var insets = CreateSafeAreaInsets();
+
+				var (systemBars, displayCutout, ime) = SafeAreaInsets.Read(insets);
+				Assert.Equal(new SafeAreaPadding(10, 60, 20, 30), systemBars);
+				Assert.Equal(new SafeAreaPadding(5, 70, 15, 0), displayCutout);
+				Assert.Equal(new SafeAreaPadding(0, 0, 0, 800), ime);
+
+				using var builder = new WindowInsetsCompat.Builder(insets);
+				using var expectedSystemBars = AInsets.Of(0, 60, 20, 0);
+				using var expectedDisplayCutout = AInsets.Of(0, 70, 15, 0);
+				builder
+					.SetInsets(WindowInsetsCompat.Type.SystemBars(), expectedSystemBars)
+					.SetInsets(WindowInsetsCompat.Type.DisplayCutout(), expectedDisplayCutout);
+				if (setImeBottom)
+				{
+					using var expectedIme = AInsets.Of(0, 0, 0, 0);
+					builder.SetInsets(WindowInsetsCompat.Type.Ime(), expectedIme);
+				}
+				using var expected = builder.Build();
+
+				using var actual = PlatformInterop.ReplaceSafeAreaInsets(
+					insets, 0, 60, 20, 0, 0, 70, 15, 0, setImeBottom, 0);
+
+				Assert.NotSame(insets, actual);
+				Assert.False(insets.Equals(actual));
+				Assert.True(expected.Equals(actual));
+			});
+
+		[Fact]
+		public Task DefaultInsetsDispatchReturnsEqualNewInsets() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var insets = CreateSafeAreaInsets();
+				using var view = new FrameLayout(MauiProgram.DefaultContext);
+				var listener = new MauiWindowInsetListener();
+
+				using var remaining = listener.OnApplyWindowInsets(view, insets);
+
+				Assert.NotNull(remaining);
+				Assert.NotSame(insets, remaining);
+				Assert.True(insets.Equals(remaining));
+			});
+
+		[Fact]
+		public Task DefaultInsetsDispatchConsumesTopUnderAToolbarWithContent() =>
+			InvokeOnMainThreadAsync(() =>
 			{
 				var context = MauiProgram.DefaultContext;
-				var (screenWidth, screenHeight) = GetScreenSize(context);
-				using var view = new PositionedView(context, 0);
-				view.Layout(0, 0, screenWidth, screenHeight);
+				using var insets = CreateSafeAreaInsets();
+				using var view = new FrameLayout(context);
+				using var appBar = new Google.Android.Material.AppBar.AppBarLayout(context);
+				view.AddView(appBar);
+				appBar.Measure(
+					AView.MeasureSpec.MakeMeasureSpec(100, MeasureSpecMode.Exactly),
+					AView.MeasureSpec.MakeMeasureSpec(50, MeasureSpecMode.Exactly));
+				var listener = new MauiWindowInsetListener();
 
-				using var builder = new WindowInsetsCompat.Builder();
-				using var systemBars = AInsets.Of(30, TopInset, 50, 40);
-				using var insets = builder
-					.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars)
-					.Build();
-				using var remainingInsets = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(
-					insets, new SafeAreaLayoutStub { Regions = SafeAreaRegions.SoftInput }, context, view);
+				using var remaining = listener.OnApplyWindowInsets(view, insets);
 
-				Assert.Equal(0, view.PaddingLeft);
-				Assert.Equal(0, view.PaddingTop);
-				Assert.Equal(0, view.PaddingRight);
-				Assert.Equal(0, view.PaddingBottom);
+				Assert.Equal((10, 70, 20, 0), (appBar.PaddingLeft, appBar.PaddingTop, appBar.PaddingRight, appBar.PaddingBottom));
+				Assert.NotNull(remaining);
+				var (systemBars, displayCutout, ime) = SafeAreaInsets.Read(remaining);
+				Assert.Equal(new SafeAreaPadding(10, 0, 20, 30), systemBars);
+				Assert.Equal(new SafeAreaPadding(5, 0, 15, 0), displayCutout);
+				Assert.Equal(new SafeAreaPadding(0, 0, 0, 800), ime);
 			});
-		}
 
 		const int ImeBottom = 800;
 
-		[Theory]
-		[InlineData(0, ImeBottom)]
-		[InlineData(200, ImeBottom - 200)]
-		[InlineData(ImeBottom + 100, 0)]
-		public async Task AnimatedSoftInputInsetCoversOnlyTheKeyboardOverlap(int gapToScreenBottom, int expectedBottomInset)
+		[Fact]
+		public async Task SettledDispatchSharesScreenSizeOnlyWithinTheCurrentLooperTurn()
+		{
+			using var context = new WindowServiceCountingContext(MauiProgram.DefaultContext);
+			using var listener = new MauiWindowInsetListener();
+			using var parent = new FrameLayout(context);
+			using var first = new PositionedView(context, 0);
+			using var second = new PositionedView(context, 0);
+			using var systemBars = AInsets.Of(0, TopInset, 0, 40);
+			using var builder = new WindowInsetsCompat.Builder();
+			using var insets = builder.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars).Build();
+			var initialReads = 0;
+
+			void Apply(AView view)
+			{
+				using var remaining = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(insets, new SafeAreaLayoutStub(), context, view);
+				Assert.Equal(TopInset, view.PaddingTop);
+			}
+
+			try
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					listener.RegisterView(parent);
+					parent.AddView(first);
+					parent.AddView(second);
+					var (width, height) = GetScreenSize(context);
+					first.Layout(0, 0, width, height);
+					second.Layout(0, 0, width, height);
+					Assert.Same(listener, MauiWindowInsetListener.FindListenerForView(first));
+
+					initialReads = context.WindowServiceReads;
+					Apply(first);
+					Apply(second);
+					Assert.Equal(initialReads + 1, context.WindowServiceReads);
+				});
+
+				// The next main-looper turn is a new dispatch and must re-read the display.
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Apply(first);
+					Assert.Equal(initialReads + 2, context.WindowServiceReads);
+				});
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					MauiWindowInsetListener.UnregisterView(parent);
+					listener.ResetAllViews();
+					parent.RemoveAllViews();
+				});
+			}
+		}
+
+		[Fact]
+		public async Task ImeProgressSharesScreenSizeOnlyWithinTheCurrentFrame()
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var context = MauiProgram.DefaultContext;
-				var (screenWidth, screenHeight) = GetScreenSize(context);
+				const int restingBottom = 40;
+				const int gap = 10;
+				using var context = new WindowServiceCountingContext(MauiProgram.DefaultContext);
+				var (width, height) = GetScreenSize(context);
+				using var windowParams = new WindowManagerLayoutParams { SoftInputMode = SoftInput.AdjustNothing };
+				using var container = new PositionedView(context, 0)
+				{
+					CrossPlatformLayout = new SafeAreaLayoutStub { Regions = SafeAreaRegions.All },
+					LayoutParameters = windowParams
+				};
+				using var softInput = new PositionedView(context, -gap)
+				{
+					CrossPlatformLayout = new SafeAreaLayoutStub { Regions = SafeAreaRegions.SoftInput },
+					LayoutParameters = windowParams
+				};
+				container.Layout(0, 0, width, height);
+				softInput.Layout(0, 0, width, height);
+
+				using var listener = new MauiWindowInsetListener();
+				using var animation = new WindowInsetsAnimationCompat(WindowInsetsCompat.Type.Ime(), null, 250);
+				using var first = CreateFrame(restingBottom, 20);
+				using var second = CreateFrame(restingBottom, 30);
+				using var third = CreateFrame(restingBottom + 10, 20);
+
+				listener.OnPrepare(animation);
+				listener.OnApplyWindowInsets(container, first);
+				listener.OnApplyWindowInsets(softInput, first);
+				var animations = new[] { animation };
+				var initialReads = context.WindowServiceReads;
+				listener.OnProgress(first, animations);
+				Assert.Equal(restingBottom, container.PaddingBottom);
+				Assert.Equal(20 - gap, softInput.PaddingBottom);
+				Assert.Equal(initialReads + 1, context.WindowServiceReads);
+
+				listener.OnProgress(second, animations);
+				Assert.Equal(30, container.PaddingBottom);
+				Assert.Equal(30 - gap, softInput.PaddingBottom);
+				Assert.Equal(initialReads + 2, context.WindowServiceReads);
+
+				listener.OnProgress(third, animations);
+				Assert.Equal(restingBottom + 10, container.PaddingBottom);
+				Assert.Equal(20 - gap, softInput.PaddingBottom);
+				Assert.Equal(initialReads + 3, context.WindowServiceReads);
+			});
+		}
+
+		static WindowInsetsCompat CreateFrame(int containerBottom, int keyboardBottom)
+		{
+			using var bars = AInsets.Of(0, 0, 0, containerBottom);
+			using var ime = AInsets.Of(0, 0, 0, keyboardBottom);
+			using var builder = new WindowInsetsCompat.Builder();
+			var frame = builder
+				.SetInsets(WindowInsetsCompat.Type.SystemBars(), bars)
+				.SetInsets(WindowInsetsCompat.Type.Ime(), ime)
+				.Build();
+			Assert.Equal(keyboardBottom, frame.GetInsets(WindowInsetsCompat.Type.Ime()).Bottom);
+			return frame;
+		}
+
+		[Theory]
+		[InlineData(0, ImeBottom, false)]
+		[InlineData(200, ImeBottom - 200, false)]
+		[InlineData(ImeBottom + 100, 0, false)]
+		[InlineData(200, ImeBottom - 200, true)]
+		public async Task AnimatedSoftInputInsetCoversOnlyTheKeyboardOverlap(int gapToScreenBottom, int expectedBottomInset, bool useNewContext)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var activityContext = MauiProgram.DefaultContext;
+				using var newContext = useNewContext
+					? activityContext.CreateConfigurationContext(activityContext.Resources.Configuration)
+					: null;
+				var context = newContext ?? activityContext;
+				using var windowService = useNewContext ? context.GetSystemService(Context.WindowService) : null;
+				if (useNewContext)
+					Assert.NotNull(windowService);
+				var (screenWidth, screenHeight) = GetScreenSize(activityContext);
 
 				// Keep a laid-out view even when the bottom gap exceeds the screen height.
 				using var view = new PositionedView(context, -gapToScreenBottom);
@@ -103,94 +335,19 @@ namespace Microsoft.Maui.DeviceTests
 				using var insets = builder
 					.SetInsets(WindowInsetsCompat.Type.Ime(), ime)
 					.Build();
+				var frame = new SafeAreaExtensions.AnimatedSoftInputInsets(insets, insets.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0, isImeOpening: true);
 				var padded = SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(
-					insets, new SafeAreaLayoutStub { Regions = SafeAreaRegions.SoftInput }, context, view, isImeOpening: true);
+					ref frame, new SafeAreaLayoutStub { Regions = SafeAreaRegions.SoftInput }, context, view);
 
 				Assert.Equal(expectedBottomInset, view.PaddingBottom);
 				Assert.Equal(expectedBottomInset > 0, padded);
 			});
 		}
 
-		[Theory]
-		[InlineData(0)]
-		[InlineData(100)]
-		public async Task AnimatedAndSettledImeInsetsUseTheSameWindowFrame(int gapToWindowBottom)
+		internal static (int Width, int Height) GetScreenSize(Context context)
 		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				const int windowTop = 50;
-				const int gapToScreenBottom = 200;
-				var context = MauiProgram.DefaultContext;
-				var (screenWidth, screenHeight) = GetScreenSize(context);
-				var windowHeight = screenHeight - windowTop - gapToScreenBottom;
-				using var window = new FrameLayout(context);
-				using var view = new WindowedView(context, windowLeftOnScreen: 0, windowTopOnScreen: windowTop);
-				window.AddView(view);
-				window.Layout(0, 0, screenWidth, windowHeight);
-				view.Layout(0, 0, screenWidth, windowHeight - gapToWindowBottom);
-				Assert.True(view.Height > 0);
-				var viewLocation = new int[2];
-				view.GetLocationOnScreen(viewLocation);
-				Assert.Equal(gapToScreenBottom + gapToWindowBottom, screenHeight - (viewLocation[1] + view.Height));
-
-				using var builder = new WindowInsetsCompat.Builder();
-				using var ime = AInsets.Of(0, 0, 0, ImeBottom);
-				using var insets = builder.SetInsets(WindowInsetsCompat.Type.Ime(), ime).Build();
-				var layout = new SafeAreaLayoutStub { Regions = SafeAreaRegions.SoftInput };
-				var expectedBottomInset = ImeBottom - gapToWindowBottom;
-
-				Assert.True(SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(insets, layout, context, view, isImeOpening: true));
-				Assert.Equal(expectedBottomInset, view.PaddingBottom);
-
-				using var remainingInsets = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(insets, layout, context, view);
-				Assert.Equal(expectedBottomInset, view.PaddingBottom);
-			});
-		}
-
-		const int CutoutWidth = 80;
-		const int NavigationBarOverlap = 50;
-
-		// On Android 14 and earlier a landscape window doesn't extend into the display cutout, so the
-		// window starts or ends short of the screen edge, and a navigation bar on the cutout's side
-		// only partly overlaps it. The insets are relative to that window, not to the screen.
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task InsetsAreMeasuredAgainstTheWindowWhenItDoesNotCoverTheScreen(bool cutoutOnLeft)
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var context = MauiProgram.DefaultContext;
-				var (screenWidth, screenHeight) = GetScreenSize(context);
-				var windowWidth = screenWidth - CutoutWidth;
-
-				using var window = new FrameLayout(context);
-				using var view = new WindowedView(context, windowLeftOnScreen: cutoutOnLeft ? CutoutWidth : 0);
-				window.AddView(view);
-				window.Layout(0, 0, windowWidth, screenHeight);
-				view.Layout(0, 0, windowWidth, screenHeight);
-
-				using var builder = new WindowInsetsCompat.Builder();
-				using var systemBars = cutoutOnLeft
-					? AInsets.Of(NavigationBarOverlap, 0, 0, 0)
-					: AInsets.Of(0, 0, NavigationBarOverlap, 0);
-				using var insets = builder
-					.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars)
-					.Build();
-				using var remainingInsets = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(
-					insets, new SafeAreaLayoutStub(), context, view);
-
-				Assert.Equal(cutoutOnLeft ? NavigationBarOverlap : 0, view.PaddingLeft);
-				Assert.Equal(cutoutOnLeft ? 0 : NavigationBarOverlap, view.PaddingRight);
-			});
-		}
-
-		static (int Width, int Height) GetScreenSize(Context context)
-		{
-			// Resolve the typed Java peer before the inset helper calls GetSystemService.
 			var windowManager = context.GetActivity()?.WindowManager;
 			Assert.NotNull(windowManager);
-			Assert.IsAssignableFrom<IWindowManager>(context.GetSystemService(Context.WindowService));
 			if (OperatingSystem.IsAndroidVersionAtLeast(30))
 			{
 				using var windowMetrics = windowManager.MaximumWindowMetrics;
@@ -215,9 +372,11 @@ namespace Microsoft.Maui.DeviceTests
 			public SafeAreaRegions GetSafeAreaRegionsForEdge(int edge) => Regions;
 		}
 
-		class PositionedView : AView
+		class PositionedView : AView, ICrossPlatformLayoutBacking
 		{
 			readonly int _top;
+
+			public ICrossPlatformLayout CrossPlatformLayout { get; set; }
 
 			public PositionedView(Context context, int top) : base(context)
 			{
@@ -232,23 +391,30 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		class WindowedView : AView
+		class NoWindowServiceContext(Context context) : ContextWrapper(context)
 		{
-			readonly int _windowLeftOnScreen;
-			readonly int _windowTopOnScreen;
+			public override Java.Lang.Object GetSystemService(string name) =>
+				name == WindowService ? null : base.GetSystemService(name);
+		}
 
-			public WindowedView(Context context, int windowLeftOnScreen, int windowTopOnScreen = 0) : base(context)
-			{
-				_windowLeftOnScreen = windowLeftOnScreen;
-				_windowTopOnScreen = windowTopOnScreen;
-			}
+		class NonWindowManagerWindowServiceContext(Context context) : ContextWrapper(context)
+		{
+			public override Java.Lang.Object GetSystemService(string name) =>
+				name == WindowService ? new Java.Lang.String("not a window manager") : base.GetSystemService(name);
+		}
 
-			public override void GetLocationOnScreen(int[] outLocation)
+		class WindowServiceCountingContext(Context context) : ContextWrapper(context)
+		{
+			public int WindowServiceReads { get; private set; }
+
+			public override Java.Lang.Object GetSystemService(string name)
 			{
-				ArgumentNullException.ThrowIfNull(outLocation);
-				base.GetLocationInWindow(outLocation);
-				outLocation[0] += _windowLeftOnScreen;
-				outLocation[1] += _windowTopOnScreen;
+				if (name == WindowService)
+				{
+					WindowServiceReads++;
+				}
+
+				return base.GetSystemService(name);
 			}
 		}
 	}

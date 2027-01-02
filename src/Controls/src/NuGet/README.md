@@ -154,7 +154,7 @@ Here's a simple .NET MAUI page to get you started:
 ```
 
 **Learn more:**
-- [XAML compilation and source generation](https://learn.microsoft.com/dotnet/maui/xaml/xamlc) - Better performance
+- [XAML source generation and runtime inflation](https://github.com/dotnet/maui/blob/main/docs/design/FeatureSwitches.md#mauixamlinflator) - XAML processing options
 - [XAML markup extensions](https://learn.microsoft.com/dotnet/maui/xaml/markup-extensions/consume) - Extend capabilities
 - [XAML hot reload](https://learn.microsoft.com/dotnet/maui/xaml/hot-reload) - Instant updates during development
 

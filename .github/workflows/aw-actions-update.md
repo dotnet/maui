@@ -1,7 +1,7 @@
 ---
 name: "Action Pin Refresh"
 description: |
-  Weekly gh-aw maintenance workflow for dotnet/maui. Runs `gh aw update --verbose`
+  Weekly gh-aw maintenance workflow for dotnet/maui. Runs `gh aw update --verbose --no-compile`
   to refresh pinned GitHub Actions SHAs in `.github/aw/actions-lock.json`, then opens
   a PR only for that lockfile. Generated `.github/workflows/*.lock.yml` files, and
   any sourced workflow drift, are intentionally excluded from this action-pin PR.
@@ -110,7 +110,10 @@ pre-agent-steps:
         exit 1
       fi
       update_log="$cli_home/update.log"
-      if ! gh aw update --verbose > "$update_log" 2>&1; then
+      # Skip recompiling: lock files are excluded from this PR, and issue-duplicate-detector
+      # needs the patched compiler in .github/scripts/CompileIssueDuplicateDetector.sh, so a
+      # stock compile fails and aborts the refresh.
+      if ! gh aw update --verbose --no-compile > "$update_log" 2>&1; then
         cat "$update_log"
         echo "::error::Action-pin refresh failed; no PR may be created"
         exit 1
@@ -121,10 +124,12 @@ pre-agent-steps:
         echo "::error::Action-pin lock refresh failed; no PR may be created"
         exit 1
       fi
-      printf 'Completed gh aw update --verbose with %s.\n' "$version" > "$report"
+      printf 'Completed gh aw update --verbose --no-compile with %s.\n' "$version" > "$report"
       GH_AW_ACTION_PIN_REFRESH
 
 timeout-minutes: 15
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 network:
   allowed:
@@ -171,7 +176,7 @@ workflow refreshes; those belong to the separate gh-aw version-updater workflow.
 
 Trusted pre-agent setup already checked for a bot-created action-pin PR, installed
 the exact `compiler_version` from this workflow's committed lock in isolated CLI
-state, verified the installed version, and ran `gh aw update --verbose`. Setup
+state, verified the installed version, and ran `gh aw update --verbose --no-compile`. Setup
 fails the job on invalid metadata, install/version mismatch, or update failure.
 It uses only the read-only GitHub Actions token, never the Copilot inference PAT.
 The extension is used on the host, not inside the AWF chroot.
@@ -199,7 +204,7 @@ gh-aw remains a deliberate, coordinated change handled by `aw-version-update`,
 not this weekly pin-refresher. The trusted update may:
 
 - refresh pinned action SHAs in `.github/aw/actions-lock.json`;
-- recompile `.github/workflows/*.lock.yml` files;
+- update action references in workflow `.md` sources (it does not recompile lock files);
 - refresh workflows that use `source:` from upstream repositories.
 
 MAUI currently sources some workflows from `githubnext/agentics` (for example,
@@ -280,7 +285,7 @@ PR body template:
 This PR updates pinned GitHub Actions SHAs in `.github/aw/actions-lock.json` using:
 
 ~~~bash
-gh aw update --verbose
+gh aw update --verbose --no-compile
 ~~~
 
 ### Updated actions
@@ -299,7 +304,7 @@ gh aw update --verbose
 
 ### Validation
 
-- Trusted pre-agent setup ran `gh aw update --verbose` with the committed compiler version
+- Trusted pre-agent setup ran `gh aw update --verbose --no-compile` with the committed compiler version
 - Confirmed final diff contains only `.github/aw/actions-lock.json`
 ~~~~
 
@@ -307,5 +312,5 @@ gh aw update --verbose
 
 - If no action pins changed, create no PR.
 - If only `.github/workflows/*.lock.yml` or sourced workflow `.md` files changed, restore them and create no PR.
-- If `gh aw update --verbose` fails, report the failure in the run output and create no PR.
+- If `gh aw update --verbose --no-compile` fails, report the failure in the run output and create no PR.
 - If an open `[actions]` PR already exists, create no duplicate PR.

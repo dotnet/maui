@@ -8,7 +8,7 @@ using QueryEditor = Android.Widget.EditText;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.AutoSuggestBox;
 using QueryEditor = Microsoft.UI.Xaml.Controls.AutoSuggestBox;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 using QueryEditor = System.Object;
 #endif

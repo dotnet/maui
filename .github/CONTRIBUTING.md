@@ -19,7 +19,7 @@ Infrastructure and documentation changes follow the branch where they apply.
 Agents should also read [AGENTS.md](/AGENTS.md).
 
 For .NET 11 fixes, review against `net11` comes first. After approval, a
-maintainer retargets the PR to the active versioned inflight lane and validates
+maintainer retargets the PR to the active `candidate/<band>-srN` lane and validates
 CI there before merging. Contributors and agents must not merge individual
 fixes directly into `net11` or initially target a staging lane. See the
 [release workflow](/docs/ReleaseBranchWorkflow.md) for that separate integration
@@ -53,11 +53,11 @@ Read and follow our [Pull Request template](/.github/PULL_REQUEST_TEMPLATE.md).
 ### Choosing a target branch
 
 Use the [initial-base table above](#choose-your-pr-base-before-starting).
-The active inflight branch advances with the canonical
+The active candidate branch advances with the canonical
 [release-state record](/eng/release-rollover.json), so do not copy an old SR
 number into a new PR. Retargeting and merging are manual maintainer actions,
 not bot actions. Approval against `net11` does not replace CI on the final
-inflight base.
+candidate base. There are no inflight lanes.
 
 The feature branch's SDK migration and internal release deployment are separate
 from creating these branch refs. The intended route is `main` for .NET 12 and
@@ -67,6 +67,25 @@ for the actual SDK required at that point in the transition.
 ### Pull Request Requirements
 
 Please refer to our [Pull Request template](/.github/PULL_REQUEST_TEMPLATE.md).
+
+#### Before / after visual evidence (required)
+
+Every pull request must include a visual comparison of how the app behaved
+before the change and how it behaves after it. Pull requests without this
+comparison will not be accepted. This applies equally to changes written with
+AI assistants (GitHub Copilot, coding agents and similar tools): the comparison
+shows that you ran the scenario and reviewed the result yourself, rather than
+pushing generated code you have not looked at.
+
+- Record the same reproduction steps on the same device, simulator or emulator
+  before and after the change.
+- Videos from a simulator, emulator or device are preferred. If a video is not
+  possible, provide screenshots.
+- Show every platform you changed or tested, side by side in the template's
+  **Before / After Visual Comparison** table.
+- There are no exceptions, and "N/A" is not accepted. If a change has no UI,
+  capture the observable before and after behavior instead, for example a
+  recording or screenshots of the app, terminal, build or test output.
 
 Please check the "Allow edits from maintainers" checkbox on your pull request. This allows us to quickly make minor fixes and resolve conflicts for you.
 

@@ -30,21 +30,12 @@ namespace Microsoft.Maui.Graphics
 		{
 			bool result = true;
 
-#if NETSTANDARD2_0
-			result &= !(float.IsNaN(matrix.M11) || float.IsInfinity(matrix.M11));
-			result &= !(float.IsNaN(matrix.M12) || float.IsInfinity(matrix.M12));
-			result &= !(float.IsNaN(matrix.M21) || float.IsInfinity(matrix.M21));
-			result &= !(float.IsNaN(matrix.M22) || float.IsInfinity(matrix.M22));
-			result &= !(float.IsNaN(matrix.M31) || float.IsInfinity(matrix.M31));
-			result &= !(float.IsNaN(matrix.M32) || float.IsInfinity(matrix.M32));
-#else
 			result &= float.IsFinite(matrix.M11);
 			result &= float.IsFinite(matrix.M12);
 			result &= float.IsFinite(matrix.M21);
 			result &= float.IsFinite(matrix.M22);
 			result &= float.IsFinite(matrix.M31);
 			result &= float.IsFinite(matrix.M32);
-#endif
 			return result;
 		}
 

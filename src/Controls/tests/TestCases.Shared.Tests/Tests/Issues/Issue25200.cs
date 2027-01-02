@@ -77,9 +77,6 @@ public class Issue25200 : _IssuesUITest
 	}
 #endif
 
-	// Skip this test on macOS: the popup displays correctly, but Appium throws an UnknownErrorException when element text is too long.
-	// A separate workaround would be required for each element. Aside from the title, this doesn't happen on iOS because the text is clipped.
-#if !MACCATALYST
 	[Test]
 	[Category(UITestCategories.ActionSheet)]
 	public void ActionSheetWithLongTitleShouldDisplayProperly()
@@ -93,26 +90,38 @@ public class Issue25200 : _IssuesUITest
 		App.WaitForElement("ShowLongTitleActionSheetButton");
 		App.Tap("ShowLongTitleActionSheetButton");
 
+		try
+		{
 #if IOS
-		// Use XPath for long title to avoid identifier length limitation
-		App.WaitForElement(AppiumQuery.ByXPath("//XCUIElementTypeStaticText[@label='This is a very long title that should wrap properly to multiple lines instead of being truncated or causing horizontal overflow issues like it might on Windows']"));
+			// Use XPath for long title to avoid identifier length limitation
+			App.WaitForElement(AppiumQuery.ByXPath("//XCUIElementTypeStaticText[@label='This is a very long title that should wrap properly to multiple lines instead of being truncated or causing horizontal overflow issues like it might on Windows']"));
 #else
-		// Verify the ActionSheet with long title is visible and wraps properly
-		App.WaitForElement("This is a very long title that should wrap properly to multiple lines instead of being truncated or causing horizontal overflow issues like it might on Windows");
+			WaitForLongActionSheetText("This is a very long title that should wrap properly to multiple lines instead of being truncated or causing horizontal overflow issues like it might on Windows");
 #endif
-		// Verify options are visible including long options
-		App.WaitForElement("First Option");
-		App.WaitForElement("Second Option - this is a very long option text that should also wrap properly to multiple lines just like it does on Android platform to ensure cross-platform consistency");
-		App.WaitForElement("Third Option");
-		App.WaitForElement("Fourth Option - another long option to test that multiple long options can all wrap properly without causing display issues or horizontal scrolling like the old Windows implementation");
+			App.WaitForElement("First Option");
+			WaitForLongActionSheetText("Second Option - this is a very long option text that should also wrap properly to multiple lines just like it does on Android platform to ensure cross-platform consistency");
+			App.WaitForElement("Third Option");
+			WaitForLongActionSheetText("Fourth Option - another long option to test that multiple long options can all wrap properly without causing display issues or horizontal scrolling like the old Windows implementation");
+			App.WaitForElement("Cancel");
 
-		// Verify Cancel button is visible
-		App.WaitForElement("Cancel");
-
-		// Take screenshot to validate proper sizing and dismiss the ActionSheet
-		VerifyScreenshotAndDismiss();
+			// Catalyst only needs to verify the lookups, not the native sheet layout.
+			if (App is not AppiumCatalystApp)
+				VerifyScreenshot();
+		}
+		finally
+		{
+			App.TapDisplayAlertButton("Cancel", 1);
+		}
 	}
-#endif
+
+	void WaitForLongActionSheetText(string text)
+	{
+		// The string overload can fall back to XPath, which would bypass the locator under test.
+		if (App is AppiumCatalystApp)
+			App.WaitForElement(AppiumQuery.ById(text));
+		else
+			App.WaitForElement(text);
+	}
 
 	// If one test fails, don't block the others with previous ActionSheet still open
 	private void VerifyScreenshotAndDismiss()

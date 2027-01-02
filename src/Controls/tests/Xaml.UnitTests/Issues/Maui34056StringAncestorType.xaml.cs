@@ -20,7 +20,7 @@ public partial class Maui34056StringAncestorType : ContentPage
         {
             // Covers AncestorType specified as a bare string (ValueNode form), e.g. AncestorType="local:MyViewModel".
             // Previously this silently fell back to a runtime string Binding; after the fix it should compile to
-            // a trim-safe TypedBinding<Maui34056PageViewModel, ICommand>.
+            // a trim-safe compiled binding of Maui34056PageViewModel and ICommand.
             var page = new Maui34056StringAncestorType(XamlInflator.SourceGen);
 
             var template = page.StringAncestorTypeCollectionView.ItemTemplate;
@@ -31,11 +31,12 @@ public partial class Maui34056StringAncestorType : ContentPage
             Assert.NotNull(bindingContext);
             var binding = bindingContext.Bindings.GetValue();
 
-            // SourceGen should produce a TypedBinding for the string AncestorType form.
-            var typedBinding = Assert.IsType<TypedBinding<Maui34056PageViewModel, ICommand>>(binding);
+            // SourceGen should produce a compiled binding for the string AncestorType form.
+            var sourced = Assert.IsType<SourcedBindingSlim>(binding);
+            Assert.IsType<OneWayBindingSlim<Maui34056PageViewModel, ICommand>>(sourced.Binding);
 
             // Also verify the RelativeSource is correctly configured.
-            var relativeSource = Assert.IsType<RelativeBindingSource>(typedBinding.Source);
+            var relativeSource = Assert.IsType<RelativeBindingSource>(sourced.Source);
             Assert.Equal(RelativeBindingSourceMode.FindAncestorBindingContext, relativeSource.Mode);
             Assert.Equal(typeof(Maui34056PageViewModel), relativeSource.AncestorType);
         }

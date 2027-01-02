@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls
 	}
 
 	/// <summary>Associates a callback on subscribers with a specific message name.</summary>
+	/// <remarks>Collected subscriptions are periodically pruned when new subscriptions are added to the same message.</remarks>
 	[Obsolete("We recommend migrating to `CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger`: https://www.nuget.org/packages/CommunityToolkit.Mvvm")]
 	internal class MessagingCenter : IMessagingCenter
 	{
@@ -103,30 +104,28 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		readonly Dictionary<Sender, List<Subscription>> _subscriptions =
-			new Dictionary<Sender, List<Subscription>>();
-		int _lastCollectionCount = GC.CollectionCount(0);
-
-		void PruneCollectedSubscriptions()
+		sealed class SubscriptionList : List<Subscription>
 		{
-			// Weak references can only expire after a collection. Avoid scanning every key on every subscribe.
-			int count = GC.CollectionCount(0);
-			if (count == _lastCollectionCount)
-				return;
+			int _additionsUntilCleanup = 16;
 
-			_lastCollectionCount = count;
-			List<Sender> emptyKeys = null;
-			foreach (var pair in _subscriptions)
+			public void AddSubscription(Subscription subscription)
 			{
-				pair.Value.RemoveAll(static subscription => subscription.CanBeRemoved());
-				if (pair.Value.Count == 0)
-					(emptyKeys ??= new List<Sender>()).Add(pair.Key);
+				if (--_additionsUntilCleanup == 0)
+				{
+					RemoveAll(static subscription => subscription.CanBeRemoved());
+					// Budget by survivors so quiet messages stay bounded without scanning on every subscribe.
+					_additionsUntilCleanup = Math.Max(16, Count);
+				}
+
+				Add(subscription);
 			}
 
-			if (emptyKeys != null)
-				foreach (var key in emptyKeys)
-					_subscriptions.Remove(key);
+			public void SubscriptionsRemoved()
+				=> _additionsUntilCleanup = Math.Min(_additionsUntilCleanup, Math.Max(16, Count));
 		}
+
+		readonly Dictionary<Sender, SubscriptionList> _subscriptions =
+			new Dictionary<Sender, SubscriptionList>();
 
 		public static void Send<TSender, TArgs>(TSender sender, string message, TArgs args) where TSender : class
 		{
@@ -237,17 +236,14 @@ namespace Microsoft.Maui.Controls
 			if (message == null)
 				throw new ArgumentNullException(nameof(message));
 			var key = new Sender(message, senderType, argType);
-			var value = new Subscription(subscriber, target, methodInfo, source);
-			PruneCollectedSubscriptions();
-			if (_subscriptions.ContainsKey(key))
+			var value = new Subscription(subscriber, target, methodInfo, filter);
+			if (!_subscriptions.TryGetValue(key, out var list))
 			{
-				_subscriptions[key].Add(value);
-			}
-			else
-			{
-				var list = new List<Subscription> { value };
+				list = new SubscriptionList();
 				_subscriptions[key] = list;
 			}
+
+			list.AddSubscription(value);
 		}
 
 		void InnerUnsubscribe(string message, Type senderType, Type argType, object subscriber)
@@ -261,13 +257,12 @@ namespace Microsoft.Maui.Controls
 			if (!_subscriptions.ContainsKey(key))
 				return;
 			_subscriptions[key].RemoveAll(sub => sub.CanBeRemoved() || sub.Subscriber.Target == subscriber);
+			_subscriptions[key].SubscriptionsRemoved();
 			if (!_subscriptions[key].Any())
 				_subscriptions.Remove(key);
 		}
 
-		// This is a bit gross; it only exists to support the unit tests in PageTests
-		// because the implementations of ActionSheet, Alert, and IsBusy are all very
-		// tightly coupled to the MessagingCenter singleton 
+		// Clears the singleton's subscriptions between tests.
 		internal static void ClearSubscribers()
 		{
 			(Instance as MessagingCenter)?._subscriptions.Clear();

@@ -5,15 +5,19 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.TextCell"/> that has an image.</summary>
 	[Obsolete("The controls which use ImageCell (ListView and TableView) are obsolete. Please use CollectionView instead.")]
-#if WINDOWS
-	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(ImageSource), nameof(Text), nameof(Detail), nameof(TextColor), nameof(DetailColor), nameof(RenderHeight), nameof(IsEnabled), nameof(AutomationId) }, new Type[] { })]
+#if WINDOWS || ANDROID || IOS || MACCATALYST
+	[ElementHandler(typeof(Handlers.Compatibility.ImageCellRenderer))]
 #endif
-	public partial class ImageCell : TextCell, ImageSource.IBindingContextConsumer
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "ImageSource", "Text", "TextColor", "Detail", "DetailColor"], [])]
+#endif
+	public partial class ImageCell : TextCell
 	{
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
-		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(ImageCell), null,
-			propertyChanging: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanging((ImageSource)oldvalue, (ImageSource)newvalue),
-			propertyChanged: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanged((ImageSource)oldvalue, (ImageSource)newvalue));
+		[BindableProperty<ImageSource>]
+		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ImageSource), typeof(ImageCell), null,
+			propertyChanging: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanging(oldvalue, newvalue),
+			propertyChanged: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanged(oldvalue, newvalue));
 
 		/// <summary>Initializes a new instance of the ImageCell class.</summary>
 		public ImageCell()
@@ -30,8 +34,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource ImageSource
 		{
-			get { return (ImageSource)GetValue(ImageSourceProperty); }
-			set { SetValue(ImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)ImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)ImageSourceProperty, value); }
 		}
 
 		protected override void OnBindingContextChanged()

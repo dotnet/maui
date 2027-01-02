@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -12,20 +13,25 @@ namespace Microsoft.Maui.Controls
 {
 	// Don't add IElementConfiguration<Cell> because it kills performance on UWP structures that use Cells
 	/// <summary>Provides base class and capabilities for all Microsoft.Maui.Controls cells. Cells are elements meant to be added to <see cref="Microsoft.Maui.Controls.ListView"/> or <see cref="Microsoft.Maui.Controls.TableView"/>.</summary>
-#if WINDOWS
-	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(RenderHeight), nameof(IsEnabled), nameof(AutomationId) }, new Type[] { })]
+#if WINDOWS || ANDROID || IOS || MACCATALYST
+#pragma warning disable CS0618 // Type or member is obsolete
+	[ElementHandler(typeof(Handlers.Compatibility.CellRenderer))]
+#pragma warning restore CS0618 // Type or member is obsolete
 #endif
-	public abstract partial class Cell : Element, ICellController, IFlowDirectionController, IPropertyPropagationController, IVisualController, IWindowController, IVisualTreeElement
+	public abstract class Cell : Element, ICellController, IFlowDirectionController, IPropertyPropagationController, IVisualController, IWindowController, IVisualTreeElement
 	{
 		/// <summary>The default height of cells.</summary>
 		public const int DefaultCellHeight = 40;
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(Cell), BooleanBoxes.TrueBox, propertyChanged: OnIsEnabledPropertyChanged);
+		[BindableProperty<bool>]
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(Cell), true, propertyChanged: OnIsEnabledPropertyChanged);
 
 		ObservableCollection<MenuItem> _contextActions;
 		NotifyCollectionChangedEventHandler _contextActionsChangedHandler;
 		List<MenuItem> _currentContextActions;
-		readonly Lazy<ElementConfiguration> _elementConfiguration;
+		PlatformConfigurationRegistry<Cell> _platformConfigurationRegistry;
+		PropertyChangedEventHandler _parentPropertyChangedHandler;
+		PropertyChangingEventHandler _parentPropertyChangingHandler;
 
 		double _height = -1;
 
@@ -42,7 +48,6 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 		public Cell()
 		{
-			_elementConfiguration = new Lazy<ElementConfiguration>(() => new ElementConfiguration(this));
 		}
 
 		EffectiveFlowDirection _effectiveFlowDirection = default(EffectiveFlowDirection);
@@ -120,6 +125,13 @@ namespace Microsoft.Maui.Controls
 			get { return _contextActions != null && _contextActions.Count > 0 && IsEnabled; }
 		}
 
+		/// <summary>
+		/// The <see cref="ContextActions"/> collection if something has already created it; otherwise <see langword="null"/>.
+		/// Unlike <see cref="ContextActions"/>, reading this never creates the collection, and unlike
+		/// <see cref="HasContextActions"/> it ignores <see cref="IsEnabled"/>.
+		/// </summary>
+		internal IList<MenuItem> ContextActionsIfCreated => _contextActions;
+
 		/// <summary>Gets or sets whether context actions use legacy mode. Default is <see langword="false"/>.</summary>
 		public bool IsContextActionsLegacyModeEnabled { get; set; } = false;
 
@@ -143,8 +155,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the IsEnabled state of the Cell. This is a bindable property.</summary>
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
-			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
 		}
 
 		/// <summary>Gets the height of the rendered cell on the device.</summary>
@@ -215,10 +227,10 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnParentSet()
 		{
-			if (RealParent != null)
+			if (RealParent is Element parent)
 			{
-				RealParent.PropertyChanged += OnParentPropertyChanged;
-				RealParent.PropertyChanging += OnParentPropertyChanging;
+				parent.PropertyChanged += _parentPropertyChangedHandler ??= OnParentPropertyChanged;
+				parent.PropertyChanging += _parentPropertyChangingHandler ??= OnParentPropertyChanging;
 			}
 
 			base.OnParentSet();
@@ -230,10 +242,10 @@ namespace Microsoft.Maui.Controls
 		{
 			if (propertyName == "Parent")
 			{
-				if (RealParent != null)
+				if (RealParent is Element parent)
 				{
-					RealParent.PropertyChanged -= OnParentPropertyChanged;
-					RealParent.PropertyChanging -= OnParentPropertyChanging;
+					parent.PropertyChanged -= _parentPropertyChangedHandler;
+					parent.PropertyChanging -= _parentPropertyChangingHandler;
 				}
 
 				PropertyPropagationController.PropagatePropertyChanged(null);
@@ -270,7 +282,33 @@ namespace Microsoft.Maui.Controls
 
 		void IPropertyPropagationController.PropagatePropertyChanged(string propertyName)
 		{
-			PropertyPropagationExtensions.PropagatePropertyChanged(propertyName, this, ((IVisualTreeElement)this).GetVisualChildren());
+			// Equivalent to propagating over GetVisualChildren(), which snapshots the children before this
+			// cell is updated, but uses a pooled buffer instead of allocating a list on every parent change.
+			var logicalChildren = LogicalChildrenInternal;
+			var contextActions = _contextActions;
+			var logicalCount = logicalChildren.Count;
+			var count = logicalCount + (contextActions?.Count ?? 0);
+			if (count == 0)
+			{
+				PropertyPropagationExtensions.PropagatePropertyChanged(propertyName, this, Array.Empty<Maui.IVisualTreeElement>(), 0);
+				return;
+			}
+
+			var snapshot = ArrayPool<Maui.IVisualTreeElement>.Shared.Rent(count);
+			try
+			{
+				for (var i = 0; i < logicalCount; i++)
+					snapshot[i] = logicalChildren[i];
+
+				for (var i = logicalCount; i < count; i++)
+					snapshot[i] = contextActions[i - logicalCount];
+
+				PropertyPropagationExtensions.PropagatePropertyChanged(propertyName, this, snapshot, count);
+			}
+			finally
+			{
+				ArrayPool<Maui.IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
+			}
 		}
 
 		void OnContextActionsChanged(object sender, NotifyCollectionChangedEventArgs e)
@@ -305,7 +343,7 @@ namespace Microsoft.Maui.Controls
 			_nextCallToForceUpdateSizeQueued = false;
 		}
 
-		static void OnIsEnabledPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnIsEnabledPropertyChanged(BindableObject bindable, bool oldvalue, bool newvalue)
 		{
 			(bindable as Cell).OnPropertyChanged(nameof(HasContextActions));
 		}
@@ -355,38 +393,10 @@ namespace Microsoft.Maui.Controls
 			return children;
 		}
 
-		#region Nested IElementConfiguration<Cell> Implementation
-		// This creates a nested class to keep track of IElementConfiguration<Cell> because adding 
-		// IElementConfiguration<Cell> to the Cell itself tanks performance on UWP ListViews
-		// Issue has been logged with UWP
 		public IPlatformElementConfiguration<T, Cell> On<T>() where T : IConfigPlatform
 		{
-			return GetElementConfiguration().On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Cell>(this)).On<T>();
 		}
-
-		IElementConfiguration<Cell> GetElementConfiguration()
-		{
-			return _elementConfiguration.Value;
-		}
-
-		class ElementConfiguration : IElementConfiguration<Cell>
-		{
-			readonly Lazy<PlatformConfigurationRegistry<Cell>> _platformConfigurationRegistry;
-			public ElementConfiguration(Cell cell)
-			{
-				_platformConfigurationRegistry =
-					new Lazy<PlatformConfigurationRegistry<Cell>>(() => new PlatformConfigurationRegistry<Cell>(cell));
-			}
-
-			/// <inheritdoc/>
-			public IPlatformElementConfiguration<T, Cell> On<T>() where T : IConfigPlatform
-			{
-				return _platformConfigurationRegistry.Value.On<T>();
-			}
-
-			internal PlatformConfigurationRegistry<Cell> Registry => _platformConfigurationRegistry.Value;
-		}
-		#endregion
 
 	}
 }

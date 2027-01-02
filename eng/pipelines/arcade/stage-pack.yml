@@ -182,6 +182,13 @@ stages:
           - script: $(_buildScript) -restore -build -sign $(_SignArgs) -publish $(_PublishArgs) -configuration $(_BuildConfig) /p:SkipInitInternalTooling=true /bl:$(Build.Arcade.LogsPath)/$(_BuildConfig)/build-workloads.binlog -projects src/Workload/workloads.csproj $(_OfficialBuildIdArgs)
             displayName: Build Workloads, Sign & Publish
 
+        # Fails the job when a package ships an assembly that imports a banned C function with P/Invoke. This job
+        # builds every target framework, so the packages it just created hold all the shipped assemblies. See
+        # eng/scripts/Assert-NoBannedPInvokes.ps1.
+        - pwsh: ./eng/scripts/Assert-NoBannedPInvokes.ps1 -Path '$(Build.SourcesDirectory)/artifacts/packages/$(_BuildConfig)/Shipping'
+          displayName: Check packages for banned P/Invokes
+          workingDirectory: $(Build.SourcesDirectory)
+
         - task: CopyFiles@2
           displayName: Copy assemblies for APIScan
           inputs:

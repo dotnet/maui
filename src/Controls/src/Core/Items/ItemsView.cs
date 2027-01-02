@@ -20,8 +20,9 @@ namespace Microsoft.Maui.Controls
 	{
 
 		/// <summary>Bindable property for <see cref="EmptyView"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty EmptyViewProperty =
-			BindableProperty.Create(nameof(EmptyView), typeof(object), typeof(ItemsView), null);
+			BindableProperty<object>.CreateCompatible(nameof(EmptyView), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the view or object to display when the <see cref="ItemsSource"/> is empty or <see langword="null"/>.
@@ -38,8 +39,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="EmptyViewTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty EmptyViewTemplateProperty =
-			BindableProperty.Create(nameof(EmptyViewTemplate), typeof(DataTemplate), typeof(ItemsView), null);
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(EmptyViewTemplate), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to render the <see cref="EmptyView"/>.
@@ -51,13 +53,14 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate EmptyViewTemplate
 		{
-			get => (DataTemplate)GetValue(EmptyViewTemplateProperty);
-			set => SetValue(EmptyViewTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
+		[BindableProperty<IEnumerable>]
 		public static readonly BindableProperty ItemsSourceProperty =
-			BindableProperty.Create(nameof(ItemsSource), typeof(IEnumerable), typeof(ItemsView), null);
+			BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the collection of items to be displayed.
@@ -69,13 +72,14 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public IEnumerable ItemsSource
 		{
-			get => (IEnumerable)GetValue(ItemsSourceProperty);
-			set => SetValue(ItemsSourceProperty, value);
+			get => GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty);
+			set => SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="RemainingItemsThresholdReachedCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty RemainingItemsThresholdReachedCommandProperty =
-			BindableProperty.Create(nameof(RemainingItemsThresholdReachedCommand), typeof(ICommand), typeof(ItemsView), null);
+			BindableProperty<ICommand>.CreateCompatible(nameof(RemainingItemsThresholdReachedCommand), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the command to execute when the remaining items threshold is reached during scrolling.
@@ -88,12 +92,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ICommand RemainingItemsThresholdReachedCommand
 		{
-			get => (ICommand)GetValue(RemainingItemsThresholdReachedCommandProperty);
-			set => SetValue(RemainingItemsThresholdReachedCommandProperty, value);
+			get => GetValue((BindableProperty<ICommand>)RemainingItemsThresholdReachedCommandProperty);
+			set => SetValue((BindableProperty<ICommand>)RemainingItemsThresholdReachedCommandProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="RemainingItemsThresholdReachedCommandParameter"/>.</summary>
-		public static readonly BindableProperty RemainingItemsThresholdReachedCommandParameterProperty = BindableProperty.Create(nameof(RemainingItemsThresholdReachedCommandParameter), typeof(object), typeof(ItemsView), default(object));
+		[BindableProperty<object>]
+		public static readonly BindableProperty RemainingItemsThresholdReachedCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(RemainingItemsThresholdReachedCommandParameter), typeof(ItemsView), default(object));
 
 		/// <summary>
 		/// Gets or sets the parameter to pass to the <see cref="RemainingItemsThresholdReachedCommand"/>.
@@ -106,9 +111,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="HorizontalScrollBarVisibility"/>.</summary>
-		public static readonly BindableProperty HorizontalScrollBarVisibilityProperty = BindableProperty.Create(
+		[BindableProperty<ScrollBarVisibility>]
+		public static readonly BindableProperty HorizontalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(
 			nameof(HorizontalScrollBarVisibility),
-			typeof(ScrollBarVisibility),
 			typeof(ItemsView),
 			ScrollBarVisibility.Default);
 
@@ -118,14 +123,14 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="ScrollBarVisibility"/> value. The default is <see cref="ScrollBarVisibility.Default"/>.</value>
 		public ScrollBarVisibility HorizontalScrollBarVisibility
 		{
-			get => (ScrollBarVisibility)GetValue(HorizontalScrollBarVisibilityProperty);
-			set => SetValue(HorizontalScrollBarVisibilityProperty, value);
+			get => GetValue((BindableProperty<ScrollBarVisibility>)HorizontalScrollBarVisibilityProperty);
+			set => SetValue((BindableProperty<ScrollBarVisibility>)HorizontalScrollBarVisibilityProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="VerticalScrollBarVisibility"/>.</summary>
-		public static readonly BindableProperty VerticalScrollBarVisibilityProperty = BindableProperty.Create(
+		[BindableProperty<ScrollBarVisibility>]
+		public static readonly BindableProperty VerticalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(
 			nameof(VerticalScrollBarVisibility),
-			typeof(ScrollBarVisibility),
 			typeof(ItemsView),
 			ScrollBarVisibility.Default);
 
@@ -135,13 +140,14 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="ScrollBarVisibility"/> value. The default is <see cref="ScrollBarVisibility.Default"/>.</value>
 		public ScrollBarVisibility VerticalScrollBarVisibility
 		{
-			get => (ScrollBarVisibility)GetValue(VerticalScrollBarVisibilityProperty);
-			set => SetValue(VerticalScrollBarVisibilityProperty, value);
+			get => GetValue((BindableProperty<ScrollBarVisibility>)VerticalScrollBarVisibilityProperty);
+			set => SetValue((BindableProperty<ScrollBarVisibility>)VerticalScrollBarVisibilityProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="RemainingItemsThreshold"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty RemainingItemsThresholdProperty =
-			BindableProperty.Create(nameof(RemainingItemsThreshold), typeof(int), typeof(ItemsView), -1, validateValue: (bindable, value) => (int)value >= -1);
+			BindableProperty<int>.CreateCompatible(nameof(RemainingItemsThreshold), typeof(ItemsView), -1, validateValue: (bindable, value) => value >= -1);
 
 		/// <summary>
 		/// Gets or sets the number of remaining items in the view that trigger the <see cref="RemainingItemsThresholdReached"/> event.
@@ -153,14 +159,15 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int RemainingItemsThreshold
 		{
-			get => (int)GetValue(RemainingItemsThresholdProperty);
-			set => SetValue(RemainingItemsThresholdProperty, value);
+			get => GetValue((BindableProperty<int>)RemainingItemsThresholdProperty);
+			set => SetValue((BindableProperty<int>)RemainingItemsThresholdProperty, value);
 		}
 
+		[BindableProperty<IItemsLayout>]
 		internal static readonly BindableProperty InternalItemsLayoutProperty =
-			BindableProperty.Create(nameof(ItemsLayout), typeof(IItemsLayout), typeof(ItemsView),
+			BindableProperty<IItemsLayout>.CreateCompatible(nameof(ItemsLayout), typeof(ItemsView),
 				null, propertyChanged: OnInternalItemsLayoutPropertyChanged,
-				defaultValueCreator: (b) => LinearItemsLayout.CreateVerticalDefault());
+				defaultValueCreator: (b) => LinearItemsLayout.CreateVerticalDefault()).WithDeferredDefaultValueCreation();
 
 		static void OnInternalItemsLayoutPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -169,17 +176,21 @@ namespace Microsoft.Maui.Controls
 
 			if (newValue is BindableObject boNew)
 				SetInheritedBindingContext(boNew, bindable.BindingContext);
+
+			// The item constraints depend on the layout orientation.
+			((ItemsView)bindable).ComputeConstrainsForChildren();
 		}
 
 		protected IItemsLayout InternalItemsLayout
 		{
-			get => (IItemsLayout)GetValue(InternalItemsLayoutProperty);
-			set => SetValue(InternalItemsLayoutProperty, value);
+			get => GetValue((BindableProperty<IItemsLayout>)InternalItemsLayoutProperty);
+			set => SetValue((BindableProperty<IItemsLayout>)InternalItemsLayoutProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty ItemTemplateProperty =
-			BindableProperty.Create(nameof(ItemTemplate), typeof(DataTemplate), typeof(ItemsView));
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(ItemsView));
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to render each item in the collection.
@@ -191,13 +202,14 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate ItemTemplate
 		{
-			get => (DataTemplate)GetValue(ItemTemplateProperty);
-			set => SetValue(ItemTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="ItemsUpdatingScrollMode"/>.</summary>
+		[BindableProperty<ItemsUpdatingScrollMode>]
 		public static readonly BindableProperty ItemsUpdatingScrollModeProperty =
-			BindableProperty.Create(nameof(ItemsUpdatingScrollMode), typeof(ItemsUpdatingScrollMode), typeof(ItemsView),
+			BindableProperty<ItemsUpdatingScrollMode>.CreateCompatible(nameof(ItemsUpdatingScrollMode), typeof(ItemsView),
 				default(ItemsUpdatingScrollMode));
 
 		/// <summary>
@@ -210,8 +222,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ItemsUpdatingScrollMode ItemsUpdatingScrollMode
 		{
-			get => (ItemsUpdatingScrollMode)GetValue(ItemsUpdatingScrollModeProperty);
-			set => SetValue(ItemsUpdatingScrollModeProperty, value);
+			get => GetValue((BindableProperty<ItemsUpdatingScrollMode>)ItemsUpdatingScrollModeProperty);
+			set => SetValue((BindableProperty<ItemsUpdatingScrollMode>)ItemsUpdatingScrollModeProperty, value);
 		}
 
 		/// <summary>
@@ -270,6 +282,29 @@ namespace Microsoft.Maui.Controls
 
 			OnScrolled(e);
 		}
+
+		/// <summary>
+		/// Whether scroll notifications may be observed. Custom types always receive notifications so that
+		/// overrides of <see cref="OnScrolled"/> are preserved without reflecting over their methods.
+		/// </summary>
+		internal bool HasScrolledObservers
+		{
+			get
+			{
+				var type = GetType();
+				return Scrolled is not null ||
+					(type != typeof(ItemsView) && type != typeof(StructuredItemsView) &&
+					type != typeof(SelectableItemsView) && type != typeof(GroupableItemsView) &&
+					type != typeof(ReorderableItemsView) && type != typeof(CollectionView) &&
+					type != typeof(CarouselView));
+			}
+		}
+
+		/// <summary>
+		/// Whether a scroll needs the visible items: for scroll notifications or the remaining items threshold.
+		/// Handlers can skip finding them (and the event arguments) on each scroll when neither needs them.
+		/// </summary>
+		internal bool NeedsVisibleItemsOnScroll => RemainingItemsThreshold != -1 || HasScrolledObservers;
 
 		public event EventHandler<ScrollToRequestEventArgs> ScrollToRequested;
 

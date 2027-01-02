@@ -26,13 +26,13 @@ namespace Microsoft.Maui.Controls.Platform
 		public bool HasAnyGestures()
 		{
 			var view = _viewGetter();
-			return view?.GestureRecognizers.OfType<LongPressGestureRecognizer>().Any() ?? false;
+			return view?.GestureRecognizersOrEmpty.OfType<LongPressGestureRecognizer>().Any() ?? false;
 		}
 
 		public IEnumerable<LongPressGestureRecognizer> LongPressGestureRecognizers()
 		{
 			var view = _viewGetter();
-			return view?.GestureRecognizers.OfType<LongPressGestureRecognizer>() ?? Enumerable.Empty<LongPressGestureRecognizer>();
+			return view?.GestureRecognizersOrEmpty.OfType<LongPressGestureRecognizer>() ?? Enumerable.Empty<LongPressGestureRecognizer>();
 		}
 
 		internal bool HasPendingButtonClickCancellation => _cancelButtonClickOnRelease;

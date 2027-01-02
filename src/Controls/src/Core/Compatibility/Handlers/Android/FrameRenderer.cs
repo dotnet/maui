@@ -7,15 +7,15 @@ using Android.Views;
 using AndroidX.CardView.Widget;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
-using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
 	[Obsolete("Frame is obsolete as of .NET 9. Please use Border instead.")]
-	public class FrameRenderer : CardView, IPlatformViewHandler
+	public class FrameRenderer : CardView, IPlatformViewHandler, IVisualTreeElementProvidable
 	{
 		public static IPropertyMapper<Frame, FrameRenderer> Mapper
 			= new PropertyMapper<Frame, FrameRenderer>(ViewRenderer.VisualElementRendererMapper)
@@ -36,7 +36,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		float _defaultElevation = -1f;
 		float _defaultCornerRadius = -1f;
 
-		readonly ARect _clipRect = new();
 		int _height;
 		int _width;
 		readonly Controls.Compatibility.Platform.Android.MotionEventHelper2 _motionEventHelper = new Controls.Compatibility.Platform.Android.MotionEventHelper2();
@@ -159,7 +158,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				VirtualView is not null &&
 				Context is not null)
 			{
-				var measure = pvh.MeasureVirtualView(widthMeasureSpec, heightMeasureSpec, cpl.CrossPlatformMeasure);
+				var measure = pvh.MeasureVirtualView(widthMeasureSpec, heightMeasureSpec, cpl);
 				SetMeasuredDimension((int)measure.Width, (int)measure.Height);
 			}
 			else
@@ -175,16 +174,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (Element.Handler is IPlatformViewHandler pvh &&
 				Element is ICrossPlatformLayout cv)
 			{
-				pvh.LayoutVirtualView(l, t, r, b, cv.CrossPlatformArrange);
+				pvh.LayoutVirtualView(l, t, r, b, cv);
 			}
 			else
 				base.OnLayout(changed, l, t, r, b);
 
 			if (Element.IsClippedToBounds)
 			{
-				_clipRect.Right = r - l;
-				_clipRect.Bottom = b - t;
-				ClipBounds = _clipRect;
+				// One JNI call, without a Rect peer per view
+				PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
 			}
 			else
 			{
@@ -350,7 +348,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (content == null || _mauiContext == null)
 				return;
 
-			var platformView = content.ToPlatform(_mauiContext);
+			var platformView = content.ToPlatformForHandler(_mauiContext);
 			AddView(platformView);
 		}
 
@@ -383,6 +381,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		IView? IViewHandler.VirtualView => Element;
 
+		IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => Element;
+
 		object IElementHandler.PlatformView => this;
 
 		Maui.IElement? IElementHandler.VirtualView => Element;
@@ -394,7 +394,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		AView? IPlatformViewHandler.ContainerView => _wrapperView;
 
 		void IViewHandler.PlatformArrange(Graphics.Rect rect) =>
-			this.PlatformArrangeHandler(rect);
+			this.PlatformArrangeHandler(rect, GetType() == typeof(FrameRenderer) ? _viewHandlerWrapper._commandMapper : null);
 
 		void IElementHandler.SetMauiContext(IMauiContext mauiContext) =>
 			_mauiContext = mauiContext;
@@ -409,7 +409,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (Element != null)
 			{
-				OnElementPropertyChanged(Element, new PropertyChangedEventArgs(property));
+				OnElementPropertyChanged(Element, BindableProperty.GetCachedPropertyChangedEventArgs(property));
 			}
 		}
 
@@ -420,6 +420,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void IElementHandler.DisconnectHandler()
 		{
+			MauiContextMenu.Remove(this);
 			_viewHandlerWrapper.DisconnectHandler();
 		}
 

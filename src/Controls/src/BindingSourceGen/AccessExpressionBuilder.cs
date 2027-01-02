@@ -9,40 +9,48 @@ public static class AccessExpressionBuilder
 	/// <summary>
 	/// Extends an expression by accessing the next part of a binding path.
 	/// </summary>
-	public static string ExtendExpression(string previousExpression, IPathPart nextPart)
+	public static string ExtendExpression(string previousExpression, IPathPart nextPart, string sourceExpression = "source")
+		=> ExtendExpression(previousExpression, nextPart, sourceExpression, null);
+
+	internal static string ExtendExpression(string previousExpression, IPathPart nextPart, string sourceExpression, Func<MethodArgument, string>? formatArgument)
 		=> nextPart switch
 		{
 			Cast { TargetType: var targetType } => $"({previousExpression} as {CastTargetName(targetType)})",
-			ConditionalAccess conditionalAccess => ExtendExpression(previousExpression: $"{previousExpression}?", conditionalAccess.Part),
-			IndexAccess indexAccess => $"{previousExpression}[{FormatIndex(indexAccess.Index)}]",
+			ConditionalAccess { Part: AttachedPropertyAccess attached } => $"(({attached.PropertyType.GlobalName}?){previousExpression}?.GetValue({attached.FieldExpression}))",
+			ConditionalAccess conditionalAccess => ExtendExpression($"{previousExpression}?", conditionalAccess.Part, sourceExpression, formatArgument),
+			IndexAccess index => FormatIndexAccess(previousExpression, index),
 			MemberAccess { Kind: AccessorKind.Field, IsGetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess { Kind: AccessorKind.Property, IsGetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorGetMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess memberAccess => $"{previousExpression}.{memberAccess.MemberName}",
+			AttachedPropertyAccess attached => $"(({attached.PropertyType}){previousExpression}.GetValue({attached.FieldExpression}))",
+			MethodCall method => $"{previousExpression}.{method.MethodName}{method.TypeArguments}({(method.Arguments.Length == 0 ? "" : string.Join(", ", method.Arguments.Select(argument => formatArgument?.Invoke(argument) ?? ArgumentExpression(argument, sourceExpression))))})",
 			_ => throw new NotSupportedException($"Unsupported path part type: {nextPart.GetType()}"),
 		};
 
-	private static string FormatIndex(object index) =>
-		index switch
+	internal static string FormatIndexAccess(string receiver, IndexAccess index, Func<string, string>? convert = null)
+	{
+		var value = index.NamedArgumentExpression ?? (index.Index switch
 		{
-			EnumIndex { FullyQualifiedEnumValue: string enumValue } => enumValue,
-			string stringIndex => SyntaxFactory.Literal(stringIndex).Text,
-			char charIndex => SyntaxFactory.Literal(charIndex).Text,
-			bool boolIndex => boolIndex ? "true" : "false",
-			int numericIndex => SyntaxFactory.Literal(numericIndex).Text,
-			uint numericIndex => SyntaxFactory.Literal(numericIndex).Text,
-			long numericIndex => SyntaxFactory.Literal(numericIndex).Text,
-			ulong numericIndex => SyntaxFactory.Literal(numericIndex).Text,
-			float numericIndex when float.IsNaN(numericIndex) => "float.NaN",
-			float.PositiveInfinity => "float.PositiveInfinity",
-			float.NegativeInfinity => "float.NegativeInfinity",
-			float numericIndex => SyntaxFactory.Literal(numericIndex).Text,
-			double numericIndex when double.IsNaN(numericIndex) => "double.NaN",
-			double.PositiveInfinity => "double.PositiveInfinity",
-			double.NegativeInfinity => "double.NegativeInfinity",
-			double numericIndex => $"{SyntaxFactory.Literal(numericIndex).Text}D",
-			decimal numericIndex => SyntaxFactory.Literal(numericIndex).Text,
-			_ => throw new NotSupportedException($"Unsupported index type: {index.GetType()}"),
-		};
+			int numeric => numeric.ToString(System.Globalization.CultureInfo.InvariantCulture),
+			EnumIndex enumIndex => enumIndex.FullyQualifiedEnumValue,
+			string text => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, quote: true),
+			_ => throw new NotSupportedException($"Unsupported index value: {index.Index.GetType()}"),
+		});
+		if (convert is not null)
+			value = convert(value);
+		var argument = index.ArgumentName is { } name ? $"{name}: {value}" : value;
+		return $"{receiver}[{argument}{index.CallerArguments}]";
+	}
+
+	internal static string QualifiedExtensionExpression(string type, MethodCall method, string receiver, IEnumerable<string> arguments)
+		=> $"{type}.{method.MethodName}{method.TypeArguments}({string.Join(", ", arguments.Prepend(receiver))})";
+
+	internal static string ArgumentExpression(MethodArgument argument, string sourceExpression)
+	{
+		var expression = argument.Constant ?? argument.Path.Aggregate(sourceExpression,
+			(previous, part) => ExtendExpression(previous, part, sourceExpression));
+		return $"({argument.ParameterType})({expression})";
+	}
 
 	private static string CastTargetName(TypeDescription targetType)
 		=> targetType.IsValueType ? $"{targetType.GlobalName}?" : targetType.GlobalName;

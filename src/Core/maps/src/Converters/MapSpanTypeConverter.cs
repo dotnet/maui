@@ -47,13 +47,14 @@ namespace Microsoft.Maui.Maps
 			if (string.IsNullOrEmpty(strValue))
 				throw new InvalidOperationException($"Cannot convert \"{value}\" into {typeof(MapSpan)}");
 
-			var parts = strValue!.Split(',');
+			var span = strValue.AsSpan();
+			Span<Range> parts = stackalloc Range[5];
 
-			if (parts.Length == 4
-				&& double.TryParse(parts[0].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double latitude)
-				&& double.TryParse(parts[1].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double longitude)
-				&& double.TryParse(parts[2].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double latDegrees)
-				&& double.TryParse(parts[3].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double lonDegrees))
+			if (span.Split(parts, ',') == 4
+				&& double.TryParse(span[parts[0]].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double latitude)
+				&& double.TryParse(span[parts[1]].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double longitude)
+				&& double.TryParse(span[parts[2]].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double latDegrees)
+				&& double.TryParse(span[parts[3]].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double lonDegrees))
 			{
 				return new MapSpan(new Location(latitude, longitude), latDegrees, lonDegrees);
 			}
@@ -73,8 +74,7 @@ namespace Microsoft.Maui.Maps
 			if (value is not MapSpan span)
 				throw new NotSupportedException();
 
-			return $"{span.Center.Latitude.ToString(CultureInfo.InvariantCulture)},{span.Center.Longitude.ToString(CultureInfo.InvariantCulture)}," +
-				$"{span.LatitudeDegrees.ToString(CultureInfo.InvariantCulture)},{span.LongitudeDegrees.ToString(CultureInfo.InvariantCulture)}";
+			return string.Create(CultureInfo.InvariantCulture, $"{span.Center.Latitude},{span.Center.Longitude},{span.LatitudeDegrees},{span.LongitudeDegrees}");
 		}
 	}
 }

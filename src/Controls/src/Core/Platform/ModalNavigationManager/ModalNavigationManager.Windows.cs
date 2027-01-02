@@ -164,8 +164,11 @@ namespace Microsoft.Maui.Controls.Platform
 			if (!popping)
 				return;
 
-			windowManager.Disconnect();
-			_modalNavigationRoots.Remove(page);
+			page
+				.FindMauiContext()
+				?.GetNavigationRootManager()
+				?.Disconnect();
+
 			page.DisconnectHandlers();
 		}
 

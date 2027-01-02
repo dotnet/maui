@@ -55,8 +55,6 @@ namespace Maui.Controls.Sample.Issues
 			{
 				await Navigation.PopModalAsync();
 			}
-			IsBusy = false;
-
 		}
 
 		void BuildLogin()

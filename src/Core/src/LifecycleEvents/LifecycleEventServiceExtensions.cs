@@ -23,11 +23,15 @@ namespace Microsoft.Maui.LifecycleEvents
 
 		internal static void InvokeLifecycleEvents<TDelegate>(this IServiceProvider services, Action<TDelegate> action)
 			where TDelegate : Delegate
+			=> services.InvokeLifecycleEvents(typeof(TDelegate).Name, action);
+
+		internal static void InvokeLifecycleEvents<TDelegate>(this IServiceProvider services, string eventName, Action<TDelegate> action)
+			where TDelegate : Delegate
 		{
 			if (services == null)
 				return;
 
-			var delegates = services.GetLifecycleEventDelegates<TDelegate>();
+			var delegates = services.GetNamedLifecycleEventDelegates<TDelegate>(eventName);
 
 			foreach (var del in delegates)
 				action?.Invoke(del);
@@ -78,16 +82,21 @@ namespace Microsoft.Maui.LifecycleEvents
 
 		internal static IEnumerable<TDelegate> GetLifecycleEventDelegates<TDelegate>(this IServiceProvider services, string? eventName = null)
 			where TDelegate : Delegate
+			=> services.GetNamedLifecycleEventDelegates<TDelegate>(eventName ?? typeof(TDelegate).Name);
+
+		internal static IEnumerable<TDelegate> GetNamedLifecycleEventDelegates<TDelegate>(this IServiceProvider services, string eventName)
+			where TDelegate : Delegate
 		{
 			var lifecycleService = services?.GetService<ILifecycleEventService>();
 			if (lifecycleService == null)
 				yield break;
 
-			if (eventName == null)
-				eventName = typeof(TDelegate).Name;
-
-			foreach (var del in lifecycleService.GetEventDelegates<TDelegate>(eventName))
-				yield return del;
+			// A generic interface dispatch with TDelegate also roots its reflection metadata in Native AOT.
+			foreach (var del in lifecycleService.GetEventDelegates<Delegate>(eventName))
+			{
+				if (del is TDelegate typedDelegate)
+					yield return typedDelegate;
+			}
 		}
 
 		internal static bool ContainsLifecycleEvent<TDelegate>(this IServiceProvider services, string? eventName = null)

@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (handler.VirtualView.PresentedContent is IView view)
 			{
-				var platformView = view.ToPlatform(handler.MauiContext);
+				var platformView = view.ToPlatformForHandler(handler.MauiContext);
 				// Ensure the view is detached from any existing parent before adding it
 				platformView.RemoveFromParent();
 				handler.PlatformView.AddView(platformView);
@@ -65,11 +65,10 @@ namespace Microsoft.Maui.Handlers
 		{
 			// If we're being disconnected from the xplat element, then we should no longer be managing its children
 			platformView.CrossPlatformLayout = null;
-			if (!platformView.IsDisposed())
+			if (platformView.IsAlive())
 			{
 				platformView.RemoveAllViews();
 			}
-
 			base.DisconnectHandler(platformView);
 		}
 	}

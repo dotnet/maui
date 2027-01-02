@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -76,18 +77,32 @@ namespace Microsoft.Maui.DeviceTests
 				ThumbImageSource = new FileImageSourceStub("black.png"),
 			};
 
-			// Update the Slider ThumbImageSource
-			slider.ThumbImageSource = new FileImageSourceStub("red.png");
-
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var handler = CreateHandler(slider);
-
-				await AssertEventually(() => ImageSourceLoaded(handler));
+				var nativeSlider = Assert.IsType<Platform.MauiSlider>(handler.PlatformView);
 
 				await handler.PlatformView.AttachAndRun(async () =>
 				{
-					await Task.Delay(100);
+					bool ThumbUsesCurrentSource() =>
+						nativeSlider.ThumbImageSource is { } source &&
+						nativeSlider.GetDescendantsByName<Image>("ThumbImage")
+							.Any(image => ReferenceEquals(source, image?.Source));
+
+					await AssertEventually(ThumbUsesCurrentSource);
+					var initialSource = nativeSlider.ThumbImageSource;
+
+					slider.ThumbImageSource = new FileImageSourceStub("red.png");
+					handler.UpdateValue(nameof(ISlider.ThumbImageSource));
+					await AssertEventually(() => !ReferenceEquals(initialSource, nativeSlider.ThumbImageSource) &&
+						ThumbUsesCurrentSource());
+
+					// The new BitmapImage decodes asynchronously; until ImageOpened the thumb renders nothing.
+					await AssertEventually(() =>
+						nativeSlider.ThumbImageSource is BitmapImage { PixelWidth: > 0 } &&
+						nativeSlider.GetDescendantsByName<Image>("ThumbImage")
+							.Any(image => ReferenceEquals(nativeSlider.ThumbImageSource, image?.Source) && image.ActualWidth > 0),
+						timeout: 5000, message: "Thumb image was not decoded and laid out");
 
 					var expectedColor = Color.FromArgb("#FF0000");
 					await handler.PlatformView.AssertContainsColor(expectedColor, MauiContext);

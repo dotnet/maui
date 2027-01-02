@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using SkiaSharp;
 using Xunit;
@@ -21,7 +22,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 					["DarkTintColor"] = "#ffffff",
 				});
 
-				var info = ResizeImageInfo.Parse(image);
+				var info = ResizeImageInfo.Parse(image, TaskEnvironment.Fallback);
 
 				Assert.Equal(SKColors.Black, info.DarkColor);
 				Assert.Equal(SKColors.White, info.DarkTintColor);
@@ -37,7 +38,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 					["TintColor"] = "#ff0000",
 				});
 
-				var info = ResizeImageInfo.Parse(image);
+				var info = ResizeImageInfo.Parse(image, TaskEnvironment.Fallback);
 				var darkInfo = info.CreateDarkVariant();
 
 				Assert.Equal(SKColors.Red, darkInfo.TintColor);
@@ -53,12 +54,87 @@ namespace Microsoft.Maui.Resizetizer.Tests
 					["DarkFile"] = "images/camera_color.png",
 				});
 
-				var info = ResizeImageInfo.Parse(image);
+				var info = ResizeImageInfo.Parse(image, TaskEnvironment.Fallback);
 				var darkInfo = info.CreateDarkVariant();
 
 				Assert.Null(darkInfo.TintColor);
 				Assert.EndsWith("camera_color.png", darkInfo.Filename, StringComparison.Ordinal);
 			}
+
+			[Theory]
+			[InlineData("ForegroundFile")]
+			[InlineData("DarkFile")]
+			[InlineData("MonochromeFile")]
+			public void ResolvesRelativeFileMetadataAgainstProjectDirectory(string metadataName)
+			{
+				var projectDirectory = Path.Combine(Path.GetTempPath(), "ResizeImageInfoTests", Guid.NewGuid().ToString("N"));
+				var relativePath = Path.Combine("images", $"{Guid.NewGuid():N}.png");
+				var expected = Path.Combine(projectDirectory, relativePath);
+				try
+				{
+					Directory.CreateDirectory(Path.GetDirectoryName(expected));
+					File.Copy(Path.GetFullPath("images/camera.png"), expected);
+					Assert.False(File.Exists(Path.GetFullPath(relativePath)));
+
+					var image = new TaskItem(Path.Combine(projectDirectory, "images", "background.png"), new Dictionary<string, string>
+					{
+						[metadataName] = relativePath,
+					});
+					File.Copy(Path.GetFullPath("images/camera.png"), image.ItemSpec);
+
+					var info = ResizeImageInfo.Parse(image, CreateEnvironment(projectDirectory));
+
+					Assert.Equal(expected, GetMetadataFilename(info, metadataName));
+				}
+				finally
+				{
+					if (Directory.Exists(projectDirectory))
+						Directory.Delete(projectDirectory, recursive: true);
+				}
+			}
+
+			[Theory]
+			[InlineData("ForegroundFile")]
+			[InlineData("DarkFile")]
+			[InlineData("MonochromeFile")]
+			public void DoesNotResolveFileMetadataAgainstProcessDirectory(string metadataName)
+			{
+				var projectDirectory = Path.Combine(Path.GetTempPath(), "ResizeImageInfoTests", Guid.NewGuid().ToString("N"));
+				var relativePath = $"{Guid.NewGuid():N}.png";
+				var processDirectoryFile = Path.GetFullPath(relativePath);
+				try
+				{
+					Directory.CreateDirectory(projectDirectory);
+					File.Copy(Path.GetFullPath("images/camera.png"), processDirectoryFile);
+
+					var image = new TaskItem(Path.Combine(projectDirectory, "background.png"), new Dictionary<string, string>
+					{
+						[metadataName] = relativePath,
+					});
+					File.Copy(Path.GetFullPath("images/camera.png"), image.ItemSpec);
+
+					var ex = Assert.Throws<FileNotFoundException>(() => ResizeImageInfo.Parse(image, CreateEnvironment(projectDirectory)));
+					Assert.Equal(Path.Combine(projectDirectory, relativePath), ex.FileName);
+				}
+				finally
+				{
+					File.Delete(processDirectoryFile);
+					if (Directory.Exists(projectDirectory))
+						Directory.Delete(projectDirectory, recursive: true);
+				}
+			}
+
+			static TaskEnvironment CreateEnvironment(string projectDirectory) =>
+				TaskEnvironment.CreateWithProjectDirectoryAndEnvironment(projectDirectory, new Dictionary<string, string>());
+
+			static string GetMetadataFilename(ResizeImageInfo info, string metadataName) =>
+				metadataName switch
+				{
+					"ForegroundFile" => info.ForegroundFilename,
+					"DarkFile" => info.DarkFilename,
+					"MonochromeFile" => info.MonochromeFilename,
+					_ => throw new ArgumentOutOfRangeException(nameof(metadataName)),
+				};
 		}
 
 		public class IsVector
@@ -156,7 +232,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 					["ResizeQuality"] = metadataValue
 				});
 
-				var info = ResizeImageInfo.Parse(item);
+				var info = ResizeImageInfo.Parse(item, TaskEnvironment.Fallback);
 				Assert.Equal(expected, info.Quality);
 			}
 
@@ -166,7 +242,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				var path = Path.GetFullPath("images/camera.png");
 				var item = new TaskItem(path);
 
-				var info = ResizeImageInfo.Parse(item);
+				var info = ResizeImageInfo.Parse(item, TaskEnvironment.Fallback);
 				Assert.Equal(ResizeQuality.Auto, info.Quality);
 			}
 
@@ -179,7 +255,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 					["ResizeQuality"] = "InvalidValue"
 				});
 
-				var info = ResizeImageInfo.Parse(item);
+				var info = ResizeImageInfo.Parse(item, TaskEnvironment.Fallback);
 				Assert.Equal(ResizeQuality.Auto, info.Quality);
 			}
 
@@ -192,7 +268,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 					["ResizeQuality"] = "3"
 				});
 
-				var info = ResizeImageInfo.Parse(item);
+				var info = ResizeImageInfo.Parse(item, TaskEnvironment.Fallback);
 				Assert.Equal(ResizeQuality.Auto, info.Quality);
 			}
 
@@ -209,7 +285,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 					["ResizeQuality"] = metadataValue
 				});
 
-				var info = ResizeImageInfo.Parse(item);
+				var info = ResizeImageInfo.Parse(item, TaskEnvironment.Fallback);
 				Assert.Equal(expected, info.Quality);
 			}
 		}
