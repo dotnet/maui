@@ -5,7 +5,7 @@ using PlatformView = UIKit.UISlider;
 using PlatformView = Android.Widget.SeekBar;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.Slider;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -22,15 +22,10 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ISlider.ThumbColor)] = MapThumbColor,
 			[nameof(ISlider.ThumbImageSource)] = MapThumbImageSource,
 			[nameof(ISlider.Value)] = MapValue,
-#if ANDROID
-			[nameof(ISteppedSlider.StepSize)] = MapSeekBarStepSize,
-#else
-			[nameof(ISteppedSlider.StepSize)] = SliderStepMapper.MapRangeAndValue,
-#endif
 #if WINDOWS
 			[nameof(ISlider.Background)] = MapBackgroundColor
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<ISlider, ISliderHandler> CommandMapper = new(ViewCommandMapper)
 		{
@@ -53,18 +48,5 @@ namespace Microsoft.Maui.Handlers
 		ISlider ISliderHandler.VirtualView => VirtualView;
 
 		PlatformView ISliderHandler.PlatformView => PlatformView;
-	}
-
-	internal static class SliderStepMapper
-	{
-		internal static void MapRangeAndValue(IElementHandler handler, ISlider slider)
-		{
-			if (slider is not ISteppedSlider stepped || (stepped.StepSize is null && !stepped.ConsumeStepSizeReset()))
-				return;
-
-			handler.UpdateValue(nameof(ISlider.Minimum));
-			handler.UpdateValue(nameof(ISlider.Maximum));
-			handler.UpdateValue(nameof(ISlider.Value));
-		}
 	}
 }
