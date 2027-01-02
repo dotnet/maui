@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Controls.Internals;
@@ -2075,6 +2076,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			return references;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingItemsDuringPendingNavigationUsesTheCurrentItems(bool removeFirstNewItem)
+		{
+			var errors = new List<Exception>();
+			var previousContext = SynchronizationContext.Current;
+			SynchronizationContext.SetSynchronizationContext(new RecordingSynchronizationContext(errors));
+			try
+			{
+				var shell = new TestShell(CreateShellItem(shellItemRoute: "old", shellContentRoute: "oldContent"));
+				var oldSection = shell.CurrentItem.CurrentItem;
+				oldSection.Handler = Substitute.For<IElementHandler>();
+				((IStackNavigation)oldSection).RequestNavigation(new NavigationRequest(new List<IView>(), false));
+
+				shell.Items.Clear();
+				var first = CreateShellItem();
+				var second = CreateShellItem();
+				shell.Items.Add(first);
+				shell.Items.Add(second);
+
+				// The selection of the first item is already waiting, so its route changes underneath it
+				first.Route = "first";
+				second.Route = "second";
+				if (removeFirstNewItem)
+					shell.Items.Remove(first);
+
+				Assert.NotNull(oldSection.PendingNavigationTask);
+				((IStackNavigation)oldSection).NavigationFinished(new List<IView>());
+
+				Assert.Empty(errors);
+				Assert.Same(removeFirstNewItem ? second : first, shell.CurrentItem);
+				Assert.Contains(removeFirstNewItem ? "second" : "first", shell.CurrentState.Location.ToString(), StringComparison.Ordinal);
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previousContext);
+			}
+		}
+
+		sealed class RecordingSynchronizationContext(List<Exception> errors) : SynchronizationContext
+		{
+			public override void Post(SendOrPostCallback d, object state)
+			{
+				try
+				{
+					d(state);
+				}
+				catch (Exception ex)
+				{
+					errors.Add(ex);
+				}
+			}
 		}
 	}
 }
