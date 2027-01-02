@@ -80,7 +80,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				var query = searchHandler.Query ?? string.Empty;
 				var nativeText = text ?? string.Empty;
-				var transformedQuery = Microsoft.Maui.Controls.Platform.EditTextExtensions.GetTransformedText(_textBlock, query, searchHandler);
+				var transformedQuery = Microsoft.Maui.Controls.Platform.EditTextExtensions.GetTexts(_textBlock, query, searchHandler).newText;
 
 				if (transformedQuery != nativeText)
 				{
@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					}
 					else
 					{
-						searchHandler.SetValue((BindableProperty<string>)SearchHandler.QueryProperty, text);
+						searchHandler.SetValue(SearchHandler.QueryProperty, text);
 					}
 				}
 			}

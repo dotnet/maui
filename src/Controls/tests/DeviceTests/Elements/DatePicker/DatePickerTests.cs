@@ -5,6 +5,9 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+#if MACCATALYST
+using UIKit;
+#endif
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests;
@@ -19,6 +22,9 @@ public partial class DatePickerTests : ControlsHandlerTestBase
 			builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<DatePicker, DatePickerHandler>();
+#if MACCATALYST
+				handlers.AddHandler<TimePicker, TimePickerHandler>();
+#endif
 			});
 		});
 	}
@@ -70,6 +76,34 @@ public partial class DatePickerTests : ControlsHandlerTestBase
 #endif
 
 #if MACCATALYST
+	[Theory]
+	[InlineData(FlowDirection.RightToLeft, UISemanticContentAttribute.ForceRightToLeft)]
+	[InlineData(FlowDirection.LeftToRight, UISemanticContentAttribute.ForceLeftToRight)]
+	public async Task DateAndTimePickersClearInheritedDirectionWhenLayoutReturnsToMatchParent(
+		FlowDirection initialDirection, UISemanticContentAttribute initialAttribute)
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var datePicker = new DatePicker();
+			var timePicker = new TimePicker();
+			var layout = new VerticalStackLayout { FlowDirection = initialDirection, Children = { datePicker, timePicker } };
+			var page = new ContentPage { Content = layout };
+			CreateHandler<PageHandler>(page);
+
+			var nativeDatePicker = Assert.IsAssignableFrom<UIDatePicker>(datePicker.Handler.PlatformView);
+			var nativeTimePicker = Assert.IsAssignableFrom<UIDatePicker>(timePicker.Handler.PlatformView);
+			Assert.Equal(initialAttribute, nativeDatePicker.SemanticContentAttribute);
+			Assert.Equal(initialAttribute, nativeTimePicker.SemanticContentAttribute);
+
+			layout.FlowDirection = FlowDirection.MatchParent;
+
+			Assert.Equal(UISemanticContentAttribute.Unspecified, nativeDatePicker.SemanticContentAttribute);
+			Assert.Equal(UISemanticContentAttribute.Unspecified, nativeTimePicker.SemanticContentAttribute);
+		});
+	}
+
 	[Fact(DisplayName = "Focus Opens DatePicker When Virtual Focus Is Stale")]
 	public async Task FocusOpensDatePickerWhenVirtualFocusIsStale()
 	{
