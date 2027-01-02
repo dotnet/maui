@@ -934,6 +934,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (_needsLoopCentering && !ReferenceEquals(_scrollAfterLoopReset.CurrentItem, ItemsView.CurrentItem))
+				_scrollAfterLoopReset = default;
+
 			var currentItemPosition = GetItemPositionInCarousel(ItemsView.CurrentItem);
 
 			if (!IsValidPosition(currentItemPosition))
@@ -948,9 +951,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_needsLoopCentering)
 			{
-				if (!ReferenceEquals(_scrollAfterLoopReset.CurrentItem, ItemsView.CurrentItem))
-					_scrollAfterLoopReset = default;
-
 				QueueLoopCentering();
 				return;
 			}

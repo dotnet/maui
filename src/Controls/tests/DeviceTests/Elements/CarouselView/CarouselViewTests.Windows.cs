@@ -664,6 +664,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EnablingLoopThenClearingCurrentItemSupersedesDeferredScroll()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.Same(items[0], carouselView.CurrentItem);
+
+				carouselView.Loop = true;
+				carouselView.ScrollTo(2, animate: true);
+				carouselView.CurrentItem = null;
+
+				await DrainDispatcherQueueAsync(scrollViewer);
+				Assert.True(await WaitForCenteredPositionAsync(handler, scrollViewer, 0) >= items.Length);
+				Assert.Null(carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task EnablingLoopThenRemovingDeferredScrollTargetStillAllowsBackwardWrap()
 		{
 			SetupBuilder();
