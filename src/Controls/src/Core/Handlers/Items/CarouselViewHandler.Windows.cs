@@ -28,6 +28,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		const int MaxCollectionScrollTargetAttempts = 3;
 
 		LoopableCollectionView _loopableCollectionView;
+		(object Previous, object Rebuilt) _loopRebuiltSelection;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
@@ -116,6 +117,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_loopableCollectionView?.CleanUp();
 			_loopableCollectionView = null;
+			_loopRebuiltSelection = default;
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			InitialPositionSet = false;
@@ -245,6 +247,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override ICollectionView GetCollectionView(CollectionViewSource collectionViewSource)
 		{
 			_loopableCollectionView?.CleanUp();
+			_loopRebuiltSelection = default;
 			_loopableCollectionView = new LoopableCollectionView(base.GetCollectionView(collectionViewSource));
 
 			if (Element is CarouselView cv && cv.Loop)
@@ -498,7 +501,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var item = GetItem(position);
-			// Collection changes locate the selected item by identity, so store the replacement box now.
 			if (item is ItemTemplateContext { Item: { } rebuiltItem }
 				&& !ReferenceEquals(rebuiltItem, currentItem)
 				&& rebuiltItem.GetType().IsValueType
@@ -508,6 +510,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& ReferenceEquals(carousel.CurrentItem, currentItem))
 			{
 				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, rebuiltItem);
+				// A reentrant CurrentItem write is queued; collection changes can run before it is applied.
+				if (ReferenceEquals(carousel.CurrentItem, currentItem))
+					_loopRebuiltSelection = (currentItem, rebuiltItem);
+
 				currentItem = rebuiltItem;
 			}
 
@@ -518,8 +524,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			void RestorePosition()
 			{
 				if (!ReferenceEquals(source, _loopableCollectionView)
-					|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel)
-					|| carousel.Position != position
+					|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel))
+					return;
+
+				_loopRebuiltSelection = default;
+				if (carousel.Position != position
 					|| !ReferenceEquals(carousel.CurrentItem, currentItem)
 					|| position >= source.RealCount
 					|| !ReferenceEquals(source[position], item))
@@ -658,12 +667,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int GetItemPositionInCarousel(object item)
 		{
+			var rebuiltItem = ReferenceEquals(item, _loopRebuiltSelection.Previous)
+				? _loopRebuiltSelection.Rebuilt
+				: null;
 			var itemCount = _collectionItemsSource?.Count ?? ItemCount;
 			for (int n = 0; n < itemCount; n++)
 			{
 				if (GetItemAtPosition(n) is ItemTemplateContext pair)
 				{
-					if (pair.Item == item)
+					if (pair.Item == item || (rebuiltItem is not null && pair.Item == rebuiltItem))
 					{
 						return n;
 					}
