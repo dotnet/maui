@@ -1245,6 +1245,82 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "TabBar Badge Follows Runtime Changes")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabBarBadgeFollowsRuntimeChanges(bool isInsideTab)
+		{
+			// https://github.com/dotnet/maui/issues/42889
+			SetupBuilder();
+
+			var content = new ShellContent() { Title = "Badge", Content = new ContentPage() };
+			BaseShellItem tabItem = isInsideTab ? new Tab() { Title = "Badge", Items = { content } } : content;
+			tabItem.BadgeText = "1";
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabBar = new TabBar() { Items = { new ShellContent() { Title = "Other", Content = new ContentPage() } } };
+				tabBar.Items.Add(tabItem is Tab tab ? tab : content);
+				shell.Items.Add(tabBar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				WNavigationViewItem navItem = null;
+				await AssertEventually(() => (navItem = navView.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, tabItem))) is not null, message: "The tab is not shown");
+				await AssertEventually(() => navItem.InfoBadge?.Value == 1, message: "The tab does not show its first badge");
+
+				// Each change updates the whole badge, so check one before making the next
+				tabItem.BadgeText = "2";
+				await AssertEventually(() => navItem.InfoBadge.Value == 2 && navItem.InfoBadge.Visibility == UI.Xaml.Visibility.Visible, message: "The badge text did not change");
+
+				tabItem.BadgeColor = Colors.Green;
+				await AssertEventually(() => HasColor(navItem.InfoBadge.Background, Colors.Green), message: "The badge color did not change");
+
+				tabItem.BadgeTextColor = Colors.Yellow;
+				await AssertEventually(() => HasColor(navItem.InfoBadge.Foreground, Colors.Yellow), message: "The badge text color did not change");
+
+				tabItem.BadgeText = null;
+				await AssertEventually(() => navItem.InfoBadge.Visibility == UI.Xaml.Visibility.Collapsed, message: "The badge was not removed");
+			});
+		}
+
+		[Fact(DisplayName = "TabBar Shows Badge Set On Implicit ShellSection")]
+		public async Task TabBarShowsBadgeSetOnImplicitShellSection()
+		{
+			// https://github.com/dotnet/maui/issues/42889
+			SetupBuilder();
+
+			var content = new ShellContent() { Title = "Badge", Content = new ContentPage() };
+			var tabBar = new TabBar() { Items = { new ShellContent() { Title = "Other", Content = new ContentPage() }, content } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				WNavigationViewItem navItem = null;
+				await AssertEventually(() => (navItem = navView.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, content))) is not null, message: "The tab is not shown");
+
+				var implicitSection = tabBar.Items[1];
+				implicitSection.BadgeText = "2";
+				implicitSection.BadgeColor = Colors.Green;
+				await AssertEventually(ShowsBadge, message: "The badge is not shown");
+
+				// A tab switch fills all tabs again
+				tabBar.CurrentItem = implicitSection;
+				await AssertEventually(() => (navView.SelectedItem as NavigationViewItemViewModel)?.Data == content, message: "The tab was not selected");
+				Assert.True(ShowsBadge(), "The badge did not survive a tab switch");
+
+				implicitSection.BadgeText = null;
+				await AssertEventually(() => navItem.InfoBadge.Visibility == UI.Xaml.Visibility.Collapsed, message: "The badge was not removed");
+
+				bool ShowsBadge() =>
+					navItem.InfoBadge is { Value: 2, Visibility: UI.Xaml.Visibility.Visible } &&
+					HasColor(navItem.InfoBadge.Background, Colors.Green);
+			});
+		}
+
 		[Fact(DisplayName = "Tab With Several ShellContents Opens From TabBar Overflow Menu")]
 		public async Task TabWithSeveralShellContentsOpensFromTabBarOverflowMenu()
 		{
