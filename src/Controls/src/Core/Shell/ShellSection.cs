@@ -317,7 +317,10 @@ namespace Microsoft.Maui.Controls
 			shellSection.SetBinding(TitleProperty, static (ShellSection section) => section.CurrentItem.Title, BindingMode.OneWay, source: shellSection);
 			shellSection.SetBinding(IconProperty, static (ShellSection section) => section.CurrentItem.Icon, BindingMode.OneWay, source: shellSection);
 			shellSection.SetBinding(FlyoutIconProperty, static (ShellSection section) => section.CurrentItem.FlyoutIcon, BindingMode.OneWay, source: shellSection);
-			shellSection.SetBinding(IsEnabledProperty, static (ShellSection section) => section.CurrentItem.IsEnabled, BindingMode.OneWay, source: shellSection);
+			// Treat the content's enabled state as a fallback so section styles can still disable the tab.
+			shellSection.SetBinding(IsEnabledProperty,
+				Binding.Create(static (ShellSection section) => section.CurrentItem.IsEnabled, BindingMode.OneWay, source: shellSection),
+				new SetterSpecificity());
 			shellSection.SetBinding(BadgeTextProperty, static (ShellSection section) => section.CurrentItem.BadgeText, BindingMode.OneWay, source: shellSection);
 			shellSection.SetBinding(BadgeColorProperty, static (ShellSection section) => section.CurrentItem.BadgeColor, BindingMode.OneWay, source: shellSection);
 			shellSection.SetBinding(BadgeTextColorProperty, static (ShellSection section) => section.CurrentItem.BadgeTextColor, BindingMode.OneWay, source: shellSection);

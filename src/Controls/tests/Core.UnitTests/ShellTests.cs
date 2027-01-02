@@ -2315,6 +2315,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(tabBar.Items[0].IsEnabled);
 		}
 
+		[Fact]
+		public void ImplicitShellSectionKeepsStyledIsEnabledOverContentFallback()
+		{
+			var content = new ShellContent();
+			var tabBar = new TabBar { Items = { content } };
+			var section = tabBar.Items[0];
+
+			section.Style = new Style(typeof(ShellSection))
+			{
+				Setters = { new Setter { Property = BaseShellItem.IsEnabledProperty, Value = false } }
+			};
+
+			Assert.True(content.IsEnabled);
+			Assert.False(section.IsEnabled);
+
+			content.IsEnabled = false;
+			content.IsEnabled = true;
+			Assert.False(section.IsEnabled);
+
+			section.Style = null;
+			Assert.True(section.IsEnabled);
+
+			content.IsEnabled = false;
+			Assert.False(section.IsEnabled);
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
