@@ -638,6 +638,85 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EnablingLoopThenClearingCurrentItemDuringPrependSupersedesDeferredScroll()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				carouselView.Loop = true;
+				carouselView.ScrollTo(3, animate: false);
+
+				// The prepend moves Position from 0 to 1; the app clears the selection in response.
+				var cleared = false;
+				carouselView.PositionChanged += (_, args) =>
+				{
+					if (!cleared && args.CurrentPosition == 1)
+					{
+						cleared = true;
+						carouselView.CurrentItem = null;
+					}
+				};
+				items.Insert(0, new object());
+				Assert.True(cleared);
+
+				await DrainDispatcherQueueAsync(scrollViewer);
+				await DrainDispatcherQueueAsync(scrollViewer);
+				Assert.Null(carouselView.CurrentItem);
+				Assert.NotEqual(3, carouselView.Position);
+			});
+		}
+
+		[Fact]
+		public async Task EnablingLoopThenSelectingFromCurrentItemChangedDuringRemoveSupersedesDeferredScroll()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var lastItem = items[^1];
+			var appSelection = items[2];
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				carouselView.Position = items.Count - 1;
+				await WaitForCenteredPositionAsync(handler, scrollViewer, items.Count - 1);
+				Assert.Same(lastItem, carouselView.CurrentItem);
+
+				carouselView.Loop = true;
+				carouselView.ScrollTo(1, animate: false);
+
+				// Removing the selected last item moves the selection to the new last item;
+				// the app then picks a different item from CurrentItemChanged.
+				var selected = false;
+				carouselView.CurrentItemChanged += (_, args) =>
+				{
+					if (!selected && ReferenceEquals(args.PreviousItem, lastItem))
+					{
+						selected = true;
+						carouselView.CurrentItem = appSelection;
+					}
+				};
+				items.Remove(lastItem);
+				Assert.True(selected);
+
+				Assert.True(await WaitForCenteredPositionAsync(handler, scrollViewer, 2) >= items.Count);
+				Assert.Same(appSelection, carouselView.CurrentItem);
+				Assert.Equal(2, carouselView.Position);
+			});
+		}
+
+		[Fact]
 		public async Task EnablingLoopThenScrollingFromPositionChangedHonorsNewerRequest()
 		{
 			SetupBuilder();

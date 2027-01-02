@@ -934,6 +934,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_isInternalPositionUpdate)
 			{
+				// The collection's own CurrentItem writes returned above, so this one came from the app
+				// (for example from PositionChanged or CurrentItemChanged) and supersedes a deferred loop scroll.
+				if (_needsLoopCentering && _scrollAfterLoopReset.Request is not null
+					&& !ReferenceEquals(_scrollAfterLoopReset.CurrentItem, ItemsView.CurrentItem))
+					_scrollAfterLoopReset = default;
+
 				return;
 			}
 
