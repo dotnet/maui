@@ -1502,11 +1502,21 @@ namespace Microsoft.Maui.Controls
 
 			async Task SetCurrentItem()
 			{
+				// Items and routes can change while a navigation is pending, so wait for it to
+				// finish before choosing an item. Otherwise the navigation below targets a stale route.
+				while (true)
+				{
+					if (CurrentItem != null && ShellController.GetItems().Contains(CurrentItem))
+						return;
+
+					var pendingNavigation = CurrentItem?.CurrentItem?.PendingNavigationTask;
+					if (pendingNavigation == null)
+						break;
+
+					await pendingNavigation;
+				}
+
 				var shellItems = ShellController.GetItems();
-
-				if (CurrentItem != null && shellItems.Contains(CurrentItem))
-					return;
-
 				ShellItem shellItem = null;
 
 				// If shell item has been removed try to renavigate to current location
