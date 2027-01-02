@@ -92,7 +92,10 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 				if (mode == 1)
 				{
-					(itemRenderer as IDisconnectable)?.Disconnect();
+					var flyout = DiagField(shellRenderer, "_flyoutRenderer") as UIKit.UIViewController;
+					flyout?.View?.RemoveFromSuperview();
+					flyout?.RemoveFromParentViewController();
+					(flyout as IDisposable)?.Dispose();
 				}
 				else if (mode == 2)
 				{
