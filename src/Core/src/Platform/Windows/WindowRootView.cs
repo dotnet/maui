@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Platform
 		TemplateValueSource? _templateTitleText, _templateTitleForeground;
 		TemplateValueSource? _templateTitleBarMinHeight, _templateTitleBarVisibility;
 		TemplateValueSource? _templateTitleMargin, _templateTitleIconVisibility;
+		long _appTitleBarContainerForegroundChangedToken;
 		long _appTitleBarContentTemplateChangedToken;
 		long _appTitleBarContentTemplateSelectorChangedToken;
 		EventHandler<object>? _defaultAppTitleBarLayoutUpdated;
@@ -160,6 +161,9 @@ namespace Microsoft.Maui.Platform
 			if (AppTitleBarContainer is not null)
 				AppTitleBarContainer.Loaded -= OnAppTitleBarContainerLoaded;
 
+			if (AppTitleBarContainer is Control oldContainer)
+				oldContainer.UnregisterPropertyChangedCallback(Control.ForegroundProperty, _appTitleBarContainerForegroundChangedToken);
+
 			if (AppTitleBarContentControl is { } oldControl)
 			{
 				oldControl.UnregisterPropertyChangedCallback(ContentTemplateProperty, _appTitleBarContentTemplateChangedToken);
@@ -178,6 +182,12 @@ namespace Microsoft.Maui.Platform
 			AppTitleBarContainer = (FrameworkElement)GetTemplateChild("AppTitleBarContainer");
 			AppTitleBarContentControl = (ContentControl?)GetTemplateChild("AppTitleBarContentControl") ??
 				AppTitleBarContainer.GetDescendantByName<ContentControl>("AppTitleBarContentControl");
+
+			if (AppTitleBarContainer is Control container)
+			{
+				_appTitleBarContainerForegroundChangedToken = container.RegisterPropertyChangedCallback(
+					Control.ForegroundProperty, OnAppTitleBarContainerForegroundChanged);
+			}
 
 			SyncWindowTitleForeground();
 
@@ -202,6 +212,10 @@ namespace Microsoft.Maui.Platform
 				WindowTitleForeground = container.Foreground;
 			}
 		}
+
+		// WinUI can refresh the container's theme brush after the root's theme event has been handled.
+		void OnAppTitleBarContainerForegroundChanged(DependencyObject sender, DependencyProperty property) =>
+			SyncWindowTitleForeground();
 
 		void OnAppTitleBarContainerLoaded(object sender, RoutedEventArgs e)
 		{

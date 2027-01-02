@@ -233,7 +233,19 @@ steps:
       if ($categories.Count -lt 10) { throw "Expected the Controls test categories in '$categoryFile', found $($categories.Count)." }
       $skipped = @('${{ parameters.testFilter }}' -replace '^SkipCategories=', '' -split ',' | Where-Object { $_ })
       $shards = @()
-      foreach ($category in $categories | Where-Object { $skipped -notcontains $_ }) { $shards += New-Object psobject -Property @{ Name = $category; Filter = @('--filter-trait', "Category=$category") } }
+      # CollectionView alone (~270 tests) still kills one host, so it runs as three method-name shards.
+      # xUnit ANDs different filter types and ORs repeats of one type.
+      $splits = @{ 'CollectionView' = @('*.CollectionView2*', '*.Legacy*') }
+      foreach ($category in $categories | Where-Object { $skipped -notcontains $_ }) {
+          $trait = @('--filter-trait', "Category=$category")
+          if (-not $splits.ContainsKey($category)) { $shards += New-Object psobject -Property @{ Name = $category; Filter = $trait }; continue }
+          $rest = $trait
+          foreach ($pattern in $splits[$category]) {
+              $shards += New-Object psobject -Property @{ Name = "$category-$($pattern.Trim('*.'))"; Filter = $trait + @('--filter-method', $pattern) }
+              $rest += @('--filter-not-method', $pattern)
+          }
+          $shards += New-Object psobject -Property @{ Name = $category; Filter = $rest }
+      }
       $exclude = @()
       foreach ($category in $categories) { $exclude += @('--filter-not-trait', "Category=$category") }
       $shards += New-Object psobject -Property @{ Name = 'Uncategorized'; Filter = $exclude }

@@ -243,17 +243,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static double ConstrainGridMeasureWidth(IView view, double itemWidth)
 		{
-			// ComputeFrame caps the outer width before subtracting margins. Do the same here
-			// so Grid allocates its star columns at the width it will actually arrange.
+			// ComputeFrame caps the content width at MaximumWidth and places margins outside it.
+			// Do the same here so Grid allocates its star columns at the width it will actually arrange.
 			if (double.IsFinite(itemWidth) &&
 				view is IGridLayout { HorizontalLayoutAlignment: Primitives.LayoutAlignment.Fill } grid &&
 				!Dimension.IsExplicitSet(grid.Width))
 			{
-				double maximumWidth = grid.MaximumWidth;
-				double margin = grid.Margin.HorizontalThickness;
-				if (maximumWidth < itemWidth && margin > 0)
+				double outerMaximumWidth = grid.MaximumWidth + grid.Margin.HorizontalThickness;
+				if (outerMaximumWidth < itemWidth)
 				{
-					return Math.Max(maximumWidth, margin);
+					return outerMaximumWidth;
 				}
 			}
 
