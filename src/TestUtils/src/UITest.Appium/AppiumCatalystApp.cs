@@ -1,3 +1,4 @@
+using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Enums;
 using OpenQA.Selenium.Appium.Mac;
@@ -20,6 +21,45 @@ namespace UITest.Appium
 			_commandExecutor.AddCommandGroup(new AppiumCatalystThemeChangeAction());
 			_commandExecutor.AddCommandGroup(new AppiumCatalystVirtualKeyboardActions(this));
 			_commandExecutor.AddCommandGroup(new AppiumCatalystScrollActions(this));
+
+			try
+			{
+				DismissWindowRecoveryDialog();
+			}
+			catch (WebDriverException)
+			{
+				_driver.Dispose();
+				throw;
+			}
+		}
+
+		internal void DismissWindowRecoveryDialog()
+		{
+			if (!string.Equals(Environment.GetEnvironmentVariable("TF_BUILD"), "true", StringComparison.OrdinalIgnoreCase))
+				return;
+
+			const string dialog = "//XCUIElementTypeDialog[XCUIElementTypeStaticText[contains(@value,'unexpectedly quit while reopening windows')]]";
+			IReadOnlyList<IWebElement> buttons;
+			try
+			{
+				// AppKit identifies the "Don't Reopen" button as action-button--999.
+				buttons = _driver.FindElements(By.XPath($"{dialog}/XCUIElementTypeButton[@identifier='action-button--999']"));
+			}
+			catch (InvalidElementStateException) when (AppState == ApplicationState.NotRunning)
+			{
+				Console.WriteLine("Catalyst startup: HostApp exited before the window recovery dialog check.");
+				return;
+			}
+
+			if (buttons.Count == 0)
+				return;
+			if (buttons.Count != 1)
+				throw new WebDriverException("Multiple HostApp window recovery buttons matched; none was clicked.");
+
+			buttons[0].Click();
+			var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(_driver, TimeSpan.FromSeconds(5));
+			wait.Until(driver => driver.FindElements(By.XPath(dialog)).Count == 0);
+			Console.WriteLine("Catalyst startup: dismissed the HostApp window recovery dialog.");
 		}
 
 		public override ApplicationState AppState

@@ -133,11 +133,6 @@ function Assert-CurrentLaneSource {
     }
 }
 
-function Get-LanePlanValue {
-    param([object] $Plan, [string] $Name)
-    if ($Plan -and $Name -in $Plan.PSObject.Properties.Name) { $Plan.$Name } else { $null }
-}
-
 function Get-VerifiedLaneReceipt {
     param([string] $Commit, [int] $Sr)
     Fetch-NextLaneCommit @($Commit)
@@ -148,12 +143,9 @@ function Get-VerifiedLaneReceipt {
         [string]$saved.pullRequest -cnotmatch '^[1-9][0-9]*$') {
         throw 'The durable next-lane receipt does not match the configured route.'
     }
-    $legacyInflight = @{}
-    $savedInflight = Get-LanePlanValue $saved.plan 'inflightSha'
-    if ($savedInflight) { $legacyInflight.Inflight = $savedInflight }
-    Fetch-NextLaneCommit (@($saved.plan.mergeSha, $saved.plan.candidateSha) + @($legacyInflight.Values))
+    Fetch-NextLaneCommit @($saved.plan.mergeSha, $saved.plan.candidateSha, $saved.plan.inflightSha)
     $reproduced = New-MauiReleaseNextLanePlan -RepositoryPath $RepositoryPath -ReleaseBand $roles.releaseBand `
-        -Sr $Sr -Merge $saved.plan.mergeSha -Candidate $saved.plan.candidateSha @legacyInflight `
+        -Sr $Sr -Merge $saved.plan.mergeSha -Candidate $saved.plan.candidateSha -Inflight $saved.plan.inflightSha `
         -SandboxPrefix $SandboxPrefix
     $expected = [ordered]@{
         schemaVersion = 1; scope = $scope; releaseBand = $roles.releaseBand; sr = $Sr
@@ -205,13 +197,7 @@ function Publish-NextLaneRef {
     }
     $output = @(& gh api "repos/$repository/git/refs" --method POST -f "ref=refs/heads/$Branch" -f "sha=$Commit")
     if ($LASTEXITCODE -ne 0) {
-        # GitHub can refuse the Actions token's ref writes (HTTP 403 or a workflow-scope
-        # timeout). The commit is already on GitHub through the receipt, so a maintainer can create it.
-        if ((Get-NextLaneRef $Branch) -cne $Commit) {
-            $command = "gh api repos/dotnet/maui/git/refs --method POST -f ref=refs/heads/$Branch -f sha=$Commit"
-            Write-Host "::error title=Manual release branch creation required::$command"
-            throw "Could not create next-lane target '$Branch'. A maintainer can create it at the prepared commit, then rerun Release tracking PRs: $command"
-        }
+        if ((Get-NextLaneRef $Branch) -cne $Commit) { throw "Could not create next-lane target '$Branch'." }
         Write-Warning "Recovered creation of '$Branch' after an ambiguous API response."
     }
     if ((Get-NextLaneRef $Branch) -cne $Commit) { throw "Next-lane target '$Branch' did not match its prepared commit." }
@@ -219,8 +205,6 @@ function Publish-NextLaneRef {
 
 function Assert-ConsumedInflightSource {
     param([int] $Sr, [string] $Commit)
-    # Candidate-only cycles consume no inflight source.
-    if (!$Commit) { return }
     $branch = "${lanePrefix}inflight/$($roles.releaseBand)-sr$($Sr + 1)"
     $live = Get-NextLaneRef $branch
     if ($live -and $live -cne $Commit) {
@@ -318,13 +302,13 @@ function Sync-StagedReleasePr {
             ''
             "Advance canonical **``eng/release-rollover.json``** from SR$($Plan.previousSr) to SR$Sr after verified staging, reviewed normalization and next-lane preparation."
             ''
-            "Staged source: ``$($Plan.mergeSha)``. Next candidate: ``$($Plan.nextCandidate)``."
+            "Staged source: ``$($Plan.mergeSha)``. Next candidate: ``$($Plan.nextCandidate)``. Next inflight: ``$($Plan.nextInflight)``."
             'No real release branch or servicing review is required for this state update. Independently, the publication workflow opens a servicing PR against staging; after reviewing it and using Create a merge commit, a maintainer manually cuts the real release at that exact merge. Staging alone never authorizes signing.'
             ''
             "Only ``currentSr`` changes. ``nightlyMode`` remains **$($Plan.nightlyMode)**; SDK, package metadata, branch roles, release contents and access rules are unchanged."
             ''
             '**Review and required CI are mandatory. Automation never updates the default branch, approves, retargets or merges this PR.**'
-            'If nightlyMode is candidate, advancing currentSr also moves nightly builds to the new candidate lane. Before merging, verify that lane has its protections, internal mirror, schedule, signed artifacts and existing feed/channel wiring deployed.'
+            'If nightlyMode is candidate, advancing currentSr also moves nightly builds to the new candidate lane; if versioned, to the following inflight lane. Before merging, verify that exact lane has its protections, internal mirror, schedule, signed artifacts and existing feed/channel wiring deployed.'
             'The first legacy-to-versioned switch is a separate owner-reviewed state change after that deployment evidence exists; this PR does not guess or certify it.'
         ) -join "`n"
     } elseif ($normalization) {
@@ -413,12 +397,11 @@ function Sync-CanonicalReleaseStatePr {
     if ($hash -cne $roles.stateSha256) {
         throw 'Canonical release state changed during rollover; retry from the latest trusted state.'
     }
-    $stateTargets = @(
+    foreach ($target in @(
         @{ branch = $roles.fixBranch; sha = $last.preparedNormalizationSha },
-        @{ branch = $last.nextCandidate; sha = $last.nextCandidateSha }
-    )
-    if ($last.nextInflightSha) { $stateTargets += @{ branch = $last.nextInflight; sha = $last.nextInflightSha } }
-    foreach ($target in $stateTargets) {
+        @{ branch = $last.nextCandidate; sha = $last.nextCandidateSha },
+        @{ branch = $last.nextInflight; sha = $last.nextInflightSha }
+    )) {
         $live = Get-NextLaneRef $target.branch
         if (!$live) { throw "Canonical state cannot advance before '$($target.branch)' exists." }
         Fetch-NextLaneCommit @($live)
@@ -502,20 +485,17 @@ for ($attempt = 0; $attempt -lt 100; $attempt++) {
         $previousReceipt = if ('supersedes' -in $previousRecord.PSObject.Properties.Name) { $previousRecord.supersedes } else { $null }
     }
     $previousCandidates = @($previousPlans | ForEach-Object { $_.nextCandidateSha })
-    $previousInflights = @($previousPlans | ForEach-Object { Get-LanePlanValue $_ 'nextInflightSha' } | Where-Object { $_ })
+    $previousInflights = @($previousPlans | ForEach-Object { $_.nextInflightSha })
     $fixesSha = Get-NextLaneRef $roles.fixBranch
     if (!$fixesSha) { throw 'The configured release integration branch is missing.' }
     $candidateBranch = "${lanePrefix}candidate/$($roles.releaseBand)-sr$trackingSr"
-    # Only an unchanged legacy receipt keeps its pinned inflight; new cycles are candidate-only.
-    $inflightSha = if ($sameSource) { Get-LanePlanValue $record.plan 'inflightSha' } else { $null }
-    $legacyInflight = @{}
-    if ($inflightSha) { $legacyInflight.Inflight = $inflightSha }
-    Fetch-NextLaneCommit (@($proof.merge_commit_sha, $proof.head.sha, $fixesSha) + @($legacyInflight.Values))
+    $inflightBranch = "${lanePrefix}inflight/$($roles.releaseBand)-sr$($trackingSr + 1)"
+    $inflightSha = if ($sameSource) { $record.plan.inflightSha } else { Get-NextLaneRef $inflightBranch }
+    if (!$inflightSha) { throw 'The pinned following-release inflight source is missing.' }
+    Fetch-NextLaneCommit @($proof.merge_commit_sha, $proof.head.sha, $inflightSha, $fixesSha)
     $null = Get-NextLaneGit @('merge-base', '--is-ancestor', $proof.merge_commit_sha, $fixesSha)
     $plan = New-MauiReleaseNextLanePlan -RepositoryPath $RepositoryPath -ReleaseBand $roles.releaseBand `
-        -Sr $trackingSr -Merge $proof.merge_commit_sha -Candidate $proof.head.sha @legacyInflight -SandboxPrefix $SandboxPrefix
-    $planInflight = Get-LanePlanValue $plan 'inflightSha'
-    $planNextInflight = Get-LanePlanValue $plan 'nextInflightSha'
+        -Sr $trackingSr -Merge $proof.merge_commit_sha -Candidate $proof.head.sha -Inflight $inflightSha -SandboxPrefix $SandboxPrefix
     $expectedRecord = [ordered]@{
         schemaVersion = 1; scope = $scope; releaseBand = $roles.releaseBand; sr = $trackingSr
         fixBranch = $roles.fixBranch; featureBranch = $roles.featureBranch
@@ -530,28 +510,33 @@ for ($attempt = 0; $attempt -lt 100; $attempt++) {
     if ($sameSource) {
         if ($expectedReceipt -cne $receiptSha) { throw 'The saved next-lane receipt does not reproduce the verified candidate plan.' }
     } else {
-        # Later fixes may land on the integration branch after the approved merge; the plan
-        # depends only on the pinned merge, whose ancestry was verified above.
+        if ($fixesSha -cne $plan.mergeSha) {
+            throw 'The integration branch advanced before next-lane preparation; review the new source snapshot before retrying.'
+        }
         $liveCandidate = Get-NextLaneRef $candidateBranch
-        if ($liveCandidate -and $liveCandidate -cne $proof.head.sha) {
-            throw 'The pinned candidate source moved during next-lane preparation.'
+        if (($liveCandidate -and $liveCandidate -cne $proof.head.sha) -or
+            (Get-NextLaneRef $inflightBranch) -cne $inflightSha) {
+            throw 'A pinned candidate/inflight source moved during next-lane preparation.'
         }
         foreach ($target in @(
-                @{ branch = "${lanePrefix}candidate/$($roles.releaseBand)-sr$($trackingSr + 1)"; sha = $plan.nextCandidateSha }
+                @{ branch = "${lanePrefix}candidate/$($roles.releaseBand)-sr$($trackingSr + 1)"; sha = $plan.nextCandidateSha },
+                @{ branch = "${lanePrefix}inflight/$($roles.releaseBand)-sr$($trackingSr + 2)"; sha = $plan.nextInflightSha }
             )) {
             $existing = Get-NextLaneRef $target.branch
-            if ($existing -and $existing -cne $target.sha -and $existing -cnotin $previousCandidates) {
+            $previous = if ($target.branch -like "${lanePrefix}candidate/*") { $previousCandidates } else { $previousInflights }
+            if ($existing -and $existing -cne $target.sha -and $existing -cnotin $previous) {
                 throw "An unmanaged or concurrently edited next lane '$($target.branch)' already exists."
             }
         }
-        if ((Get-NextLaneRef $roles.fixBranch) -cne $fixesSha) {
-            throw 'The release integration source moved before checkpoint publication.'
+        if ((Get-NextLaneRef $roles.fixBranch) -cne $fixesSha -or
+            (Get-NextLaneRef $inflightBranch) -cne $inflightSha) {
+            throw 'The release integration or inflight source moved before checkpoint publication.'
         }
         Set-ManagedLaneRef -Branch $receiptBranch -Commit $expectedReceipt -Expected $receiptSha `
             -Sr $trackingSr -Source $plan.mergeSha
         if ((Get-NextLaneRef $receiptBranch) -cne $expectedReceipt) { throw 'Next-lane receipt publication was not verified.' }
     }
-    Assert-ConsumedInflightSource -Sr $trackingSr -Commit $planInflight
+    Assert-ConsumedInflightSource -Sr $trackingSr -Commit $plan.inflightSha
     Assert-CurrentLaneSource -Sr $trackingSr -Source $plan.mergeSha
     $nextCandidate = "${lanePrefix}candidate/$($roles.releaseBand)-sr$($trackingSr + 1)"
     $nextInflight = "${lanePrefix}inflight/$($roles.releaseBand)-sr$($trackingSr + 2)"
@@ -619,18 +604,16 @@ for ($attempt = 0; $attempt -lt 100; $attempt++) {
         if (!$followingReceipt -and !$followingMerge) {
             Sync-ReplacementLane -Branch $nextCandidate -Commit $plan.nextCandidateSha -Previous $previousCandidates `
                 -Sr $trackingSr -Source $plan.mergeSha
-            if ($planNextInflight) {
-                Sync-ReplacementLane -Branch $nextInflight -Commit $planNextInflight -Previous $previousInflights `
-                    -Sr $trackingSr -Source $plan.mergeSha
-            }
+            Sync-ReplacementLane -Branch $nextInflight -Commit $plan.nextInflightSha -Previous $previousInflights `
+                -Sr $trackingSr -Source $plan.mergeSha
         }
     }
     $results.Add([pscustomobject]@{
         integratedSr = $trackingSr; candidateMerge = $plan.mergeSha; receipt = $expectedReceipt
-        inflightSourceSha = $planInflight
+        inflightSourceSha = $plan.inflightSha
         preparedNormalizationSha = $plan.normalizedSha
         nextCandidate = $nextCandidate; nextCandidateSha = $plan.nextCandidateSha
-        nextInflight = if ($planNextInflight) { $nextInflight } else { $null }; nextInflightSha = $planNextInflight
+        nextInflight = $nextInflight; nextInflightSha = $plan.nextInflightSha
         stagingBranch = if ($StageRelease) { $stagingBranch } else { $null }
         stagingSha = if ($StageRelease) { $verifiedStaging } else { $null }
         releaseBranch = $releaseBranch
