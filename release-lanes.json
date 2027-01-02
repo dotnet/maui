@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scope": "release-rollover-trial/candidate-only-20270102",
+  "releaseBand": "11.0.1xx",
+  "sr": 3,
+  "fixBranch": "release-rollover-trial/candidate-only-20270102/main",
+  "featureBranch": "release-rollover-trial/candidate-only-20270102/features",
+  "pullRequest": 42905,
+  "plan": {
+    "mergeSha": "a22bc1b5db555ab0a6fd82af50d2d19059236b0b",
+    "candidateSha": "e755ea43e0dc006481ac50bfac53568613e1c00f",
+    "normalizedSha": "45a77dad160ebf65bba5ff56e41fcb9f680c8ed9",
+    "servicingSha": "89c0ce9f6c9cb5888a26e1c9fcf809d7d1223c7a",
+    "nextCandidateSha": "45a77dad160ebf65bba5ff56e41fcb9f680c8ed9"
+  }
+}
