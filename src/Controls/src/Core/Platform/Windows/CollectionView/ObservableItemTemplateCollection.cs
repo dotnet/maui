@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		~ObservableItemTemplateCollection() => _proxy.Unsubscribe();
 
+		internal IList ItemsSource => _itemsSource;
+
 		public ObservableItemTemplateCollection(IList itemsSource, DataTemplate itemTemplate, BindableObject container,
 			double? itemHeight = null, double? itemWidth = null, Thickness? itemSpacing = null, IMauiContext mauiContext = null)
 		{

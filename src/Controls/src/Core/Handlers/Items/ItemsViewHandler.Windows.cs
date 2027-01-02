@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _emptyViewDisplayed;
 		double _previousHorizontalOffset;
 		double _previousVerticalOffset;
+		int _resetScrollVersion;
 		protected ListViewBase ListViewBase => PlatformView;
 		protected TItemsView ItemsView => VirtualView;
 		protected TItemsView Element => VirtualView;
@@ -181,13 +182,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
+				if (isReset)
+				{
+					var version = _resetScrollVersion;
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+					{
+						if (version == _resetScrollVersion)
+							ScrollIntoViewIfNeeded();
+					});
+				}
+				else
+				{
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
+				}
 			}
 			else
 			{
 				ScrollIntoViewIfNeeded();
 			}
 		}
+
+		private protected void CancelPendingResetScroll() => _resetScrollVersion++;
 
 		void ScrollIntoViewIfNeeded()
 		{
