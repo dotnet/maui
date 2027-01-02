@@ -55,7 +55,7 @@ are never deleted by automation. Receipts recorded before this change
 (SR1/SR2) still pin their inflight source and reproduce unchanged.
 
 If a candidate merge does not start reconciliation, or reconciliation fails, the
-hourly **Release rollover watchdog** opens an `area-infrastructure` issue for that
+**Release rollover watchdog** (after every tracking run, plus a weekly sweep) opens an `area-infrastructure` issue for that
 merge commit with the cause and recovery steps.
 
 ## Branch responsibilities
@@ -201,8 +201,8 @@ approved individual fix; it does not mean merging the future preview into
 `net11` early.
 
 `Release tracking PRs` reconciles these routes from the canonical release-state
-record every six hours, on pushes to `main`, after a same-repo candidate or
-inflight PR merges into `net11`, or on zero-input manual activation. The merged-PR
+record on pushes to `main`, after a same-repo candidate or
+inflight PR merges into `net11`, on zero-input manual activation, or weekly (Monday 05:20 UTC) as a fallback. The merged-PR
 trigger runs from the default branch and checks out trusted `main`, never the
 merged PR's workflow or scripts. Its credential needs PR write access and branch
 creation access for recovery; repository protections still apply.
@@ -471,7 +471,7 @@ nightly-mirror job that performs those leased syncs. It runs only while the
 repository variable `RELEASE_NIGHTLY_MIRROR_ENABLED` is `true`; enable it only
 after the existing Azure federation identity is onboarded to the dnceng
 organization, because until then every run fails with TF400813. Once enabled it
-runs hourly, after release tracking succeeds, and when canonical state or mirror
+runs weekly, after release tracking succeeds, and when canonical state or mirror
 tooling changes on `main`. It uses trusted `main` code; candidate code is fetched
 as Git data, never executed in that credentialed job.
 
@@ -643,16 +643,16 @@ for a push to `net11`. It uses default-branch code to re-discover the approved
 candidate or normalization merge, with a zero-input **Run workflow** option for
 manual activation. Internal signed-build work remains in Azure DevOps. Staging, reviewed CI
 housekeeping, next lanes and state-PR preparation do not require a real release cut.
-An hourly reconciliation provides a fallback if the push signal is missed.
+A weekly reconciliation (Monday 05:20 UTC) is the fallback if the push signal is missed; run **Release tracking PRs** manually to act sooner.
 The independent **Watch release candidate rollover** workflow checks completed
-tracking runs and sweeps hourly, without waiting for signing. It opens or updates
+tracking runs and sweeps weekly, without waiting for signing. It opens or updates
 one GitHub issue per candidate merge with the evidence and recovery steps when
 reconciliation fails, stalls, or never stages the candidate. A staged candidate
 waiting for reviewed normalization is not a failure. If GitHub Actions itself is
 unavailable, reporting resumes when it can run again; maintainers can then also
 run the watchdog manually from `main`.
 The **Prepare signed release publication** workflow follows completion, polls
-hourly, and wakes on real release-branch creation. The hourly sweep also discovers
+weekly, and wakes on real release-branch creation. The weekly sweep also discovers
 reviewed staging merges; signing still waits for the manual cut. The sweep
 inventories all retained receipts for the configured band, not just `currentSr`.
 A lane is `published` when a stable, non-draft GitHub Release tags the live

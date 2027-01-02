@@ -5,7 +5,7 @@ on:
     workflows: ['Release tracking PRs']
     types: [completed]
   schedule:
-    - cron: '45 * * * *'
+    - cron: '45 5 * * 1' # Weekly fallback (Monday 05:45 UTC); also runs after every release tracking run.
   push:
     branches: [main]
     paths:
