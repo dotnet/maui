@@ -12,15 +12,23 @@ namespace Microsoft.Maui.Graphics.Text.Renderer
 
 			var values = new Dictionary<string, string>(StringComparer.Ordinal);
 
-			foreach (var range in css.AsSpan().Split(';'))
+			var entries = css.Split(';');
+			foreach (var entry in entries)
 			{
-				var entry = css.AsSpan(range);
-				var index = entry.IndexOf(':');
-				if (index > 0)
+				try
 				{
-					var key = entry.Slice(0, index).Trim().ToString();
-					var value = entry.Slice(index + 1).Trim().ToString();
-					values[key] = value;
+					var index = entry.IndexOf(':');
+					if (index > 0)
+					{
+						var key = entry.Substring(0, index).Trim();
+						var value = entry.Substring(index + 1).Trim();
+						values[key] = value;
+					}
+				}
+				catch (Exception exc)
+				{
+					// todo: this should be replaced with a logger.
+					System.Diagnostics.Debug.WriteLine(exc.Message);
 				}
 			}
 
