@@ -11,13 +11,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform.Compatibility
 {
-	internal interface IShellSearchHandlerAppearanceTracker : IDisposable
-	{
-		void UpdateSearchBarColors();
-		void UpdateFlowDirection(Shell shell);
-	}
-
-	public class SearchHandlerAppearanceTracker : IDisposable, IShellSearchHandlerAppearanceTracker
+	public class SearchHandlerAppearanceTracker : IDisposable
 	{
 		IFontManager _fontManager;
 		UIColor _cancelButtonTextColorDefaultDisabled;
@@ -27,6 +21,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		UIColor _defaultTintColor;
 		UIColor _defaultClearIconTintColor;
 		UIColor _defaultPlaceholderTintColor;
+		readonly nfloat _defaultSearchTextVerticalOffset;
 		bool _hasCustomBackground;
 		UIColor _defaultBackgroundColor;
 		SearchHandler _searchHandler;
@@ -43,6 +38,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_searchHandler.HideSoftInputRequested += OnHideSoftInputRequested;
 			_searchHandler.FocusChangeRequested += SearchHandlerFocusChangeRequested;
 			_uiSearchBar = searchBar;
+			_defaultSearchTextVerticalOffset = searchBar.SearchTextPositionAdjustment.Vertical;
 			_uiSearchBar.OnEditingStarted += OnEditingStarted;
 			_uiSearchBar.OnEditingStopped += OnEditingEnded;
 			_uiSearchBar.TextChanged += OnTextChanged;
@@ -50,7 +46,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var uiTextField = searchBar.FindDescendantView<UITextField>();
 			UpdateSearchBarColors();
 			UpdateSearchBarHorizontalTextAlignment(uiTextField);
-			UpdateSearchBarVerticalTextAlignment(uiTextField);
 			UpdateFont(uiTextField);
 			UpdateKeyboard();
 		}
@@ -67,8 +62,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateText(uiTextField);
 		}
 
-		void IShellSearchHandlerAppearanceTracker.UpdateFlowDirection(Shell shell) => UpdateFlowDirection(shell);
-
 		internal void UpdateFlowDirection(Shell shell)
 		{
 			_uiSearchBar.UpdateFlowDirection(shell);
@@ -78,6 +71,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			var uiTextField = _uiSearchBar.FindDescendantView<UITextField>();
 			UpdateSearchBarHorizontalTextAlignment(uiTextField, shell);
+			UpdateSearchBarPlaceholder(uiTextField);
 		}
 
 		void SearchHandlerFocusChangeRequested(object sender, VisualElement.FocusRequestArgs e)
@@ -122,7 +116,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.Is(SearchHandler.HorizontalTextAlignmentProperty))
 			{
-				UpdateSearchBarHorizontalTextAlignment(_uiSearchBar.FindDescendantView<UITextField>());
+				var textField = _uiSearchBar.FindDescendantView<UITextField>();
+				UpdateSearchBarHorizontalTextAlignment(textField);
+
+				// The placeholder is an attributed string that carries its own paragraph alignment,
+				// so it has to be rebuilt for the new alignment to show while the field is empty.
+				UpdateSearchBarPlaceholder(textField);
+				textField?.SetNeedsLayout();
 			}
 			else if (e.Is(SearchHandler.VerticalTextAlignmentProperty))
 			{
@@ -158,6 +158,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 
 			textField.Font = _searchHandler.ToFont().ToUIFont(_fontManager);
+			UpdateSearchBarVerticalTextAlignment(textField);
 		}
 
 		void UpdateSearchBarBackgroundColor(UITextField textField)
@@ -218,7 +219,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var formatted = (FormattedString)_searchHandler.Placeholder ?? string.Empty;
 			var targetColor = _searchHandler.PlaceholderColor;
 			var placeHolderColor = targetColor ?? Microsoft.Maui.Platform.ColorExtensions.PlaceholderColor.ToColor();
-			textField.AttributedPlaceholder = formatted.ToNSAttributedString(_fontManager, defaultHorizontalAlignment: _searchHandler.HorizontalTextAlignment, defaultColor: placeHolderColor);
+			var flowDirection = textField.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
+				? FlowDirection.RightToLeft
+				: FlowDirection.LeftToRight;
+			textField.AttributedPlaceholder = formatted.ToNSAttributedString(
+				_fontManager,
+				defaultLineHeight: -1,
+				defaultHorizontalAlignment: _searchHandler.HorizontalTextAlignment,
+				defaultFont: null,
+				defaultColor: placeHolderColor,
+				defaultTextTransform: TextTransform.Default,
+				lineBreakMode: LineBreakMode.WordWrap,
+				defaultFlowDirection: flowDirection);
 			UpdateCharacterSpacing(textField);
 
 			//Center placeholder
@@ -331,10 +343,32 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void UpdateSearchBarVerticalTextAlignment(UITextField textField)
 		{
-			if (textField == null)
+			if (textField is null)
 				return;
 
-			textField.VerticalAlignment = _searchHandler.VerticalTextAlignment.ToPlatformVertical();
+			var alignment = _searchHandler.VerticalTextAlignment;
+			if (textField is not UISearchTextField)
+			{
+				textField.VerticalAlignment = alignment.ToPlatformVertical();
+				textField.SetNeedsLayout();
+				return;
+			}
+
+			// UIKit centers the search field's text independently of UIControl.VerticalAlignment.
+			var verticalOffset = _defaultSearchTextVerticalOffset;
+			if (alignment != TextAlignment.Center && textField.Font is UIFont font)
+			{
+				var height = textField.Bounds.Height;
+				if (height <= 0)
+					height = textField.IntrinsicContentSize.Height;
+
+				var inset = (nfloat)(Math.Max(0, (double)(height - font.LineHeight)) / 2);
+				verticalOffset += alignment == TextAlignment.End ? inset : -inset;
+			}
+
+			var currentOffset = _uiSearchBar.SearchTextPositionAdjustment;
+			if (verticalOffset != currentOffset.Vertical)
+				_uiSearchBar.SearchTextPositionAdjustment = new UIOffset(currentOffset.Horizontal, verticalOffset);
 		}
 
 		void UpdateKeyboard()
