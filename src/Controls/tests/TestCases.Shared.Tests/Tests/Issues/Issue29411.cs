@@ -1,8 +1,5 @@
-﻿#if TEST_FAILS_ON_CATALYST	&& TEST_FAILS_ON_WINDOWS			
+﻿#if TEST_FAILS_ON_CATALYST
 // On Catalyst, Swipe actions not supported in Appium.
-// On Windows: Dynamic loop changes were not working correctly (see issue-https://github.com/dotnet/maui/issues/29412), but this PR fixes that issue.
-// However, when the loop value changes, the current item position is still not maintained.
-// Therefore, this test is restricted on Windows.
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;

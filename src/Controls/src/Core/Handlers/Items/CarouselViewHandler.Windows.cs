@@ -479,8 +479,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateLoop()
 		{
+			// Before the carousel is loaded, InitialSetup builds the items source with the current Loop value.
+			if (!_isCarouselViewReady)
+				return;
+
 			UpdateScrollBarVisibilityForLoop();
 			UpdateItemsSource();
+
+			// The new items source starts at its first entry. A looping source must be scrolled to the
+			// copy of the current item in its middle section, or it cannot scroll backwards; a non-looping
+			// source must be scrolled back to the current item. InitialSetup does the same after loading.
+			UpdateInitialPosition();
 		}
 
 		double GetItemWidth()
