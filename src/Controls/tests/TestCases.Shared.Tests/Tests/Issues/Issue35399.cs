@@ -18,18 +18,18 @@ public class Issue35399 : _IssuesUITest
 
 		// Transition to Selected state
 		App.Tap(SelectButtonId);
-		var stateAfterSelect = App.FindElement(StateLabelId).GetText();
-		Assert.That(stateAfterSelect, Is.EqualTo("Selected"),
-			"After selecting, the element should be in the Selected visual state.");
+		UtilExtensions.RetryAssert(App, () =>
+			Assert.That(App.FindElement(StateLabelId)?.GetText(), Is.EqualTo("Selected"),
+				"After selecting, the element should be in the Selected visual state."));
 
 		// Deselect: base.ChangeVisualState() should transition back to Normal.
 		// Regression: on .NET 10, IsElementInSelectedState() still reads "Selected" from
 		// the VSM group's CurrentState, causing base to re-apply Selected even though
 		// IsSelected is now false.
 		App.Tap(DeselectButtonId);
-		var stateAfterDeselect = App.FindElement(StateLabelId).GetText();
-		Assert.That(stateAfterDeselect, Is.EqualTo("Normal"),
-			"After deselecting, base.ChangeVisualState() must transition the element to Normal, not remain stuck in Selected.");
+		UtilExtensions.RetryAssert(App, () =>
+			Assert.That(App.FindElement(StateLabelId)?.GetText(), Is.EqualTo("Normal"),
+				"After deselecting, base.ChangeVisualState() must transition the element to Normal, not remain stuck in Selected."));
 	}
 
 	const string SelectButtonId = "SelectButton";
