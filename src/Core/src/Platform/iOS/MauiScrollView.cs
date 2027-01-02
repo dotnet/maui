@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Graphics;
+using ObjCRuntime;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
@@ -116,8 +118,6 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal ICrossPlatformLayout? CrossPlatformLayout => ((ICrossPlatformLayoutBacking)this).CrossPlatformLayout;
 
-		internal WeakReference<MauiRefreshIndicatorHost>? RefreshIndicatorInsetObserver { get; set; }
-
 		/// <summary>
 		/// Initializes a new instance of the MauiScrollView class.
 		/// </summary>
@@ -157,6 +157,10 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		public override void AdjustedContentInsetDidChange()
 		{
+			var scrollView = View as IScrollView;
+			var horizontalOffset = scrollView?.HorizontalOffset ?? 0;
+			var verticalOffset = scrollView?.VerticalOffset ?? 0;
+
 			base.AdjustedContentInsetDidChange();
 			_safeAreaInvalidated = true;
 
@@ -167,12 +171,23 @@ namespace Microsoft.Maui.Platform
 				this.InvalidateAncestorsMeasures();
 			}
 
+			if (scrollView is not null)
+			{
+				var adjustedContentInset = AdjustedContentInset;
+				var contentOffset = new CGPoint(
+				 horizontalOffset - (double)adjustedContentInset.Left,
+				 verticalOffset - (double)adjustedContentInset.Top);
+
+				if (ContentOffset != contentOffset)
+				{
+					ContentOffset = contentOffset;
+				}
+			}
+
 			// UIKit does not raise Scrolled when the inset changes while the offset stays put
 			// (keyboard, rotation, an auto-hiding bar), and the reported scroll offsets are
 			// derived from the inset, so they would go stale by the delta
 			(CrossPlatformLayout as IScrollViewportProvider)?.NotifyInsetsChanged();
-			if (RefreshIndicatorInsetObserver?.TryGetTarget(out var indicator) == true)
-				indicator.Sync();
 		}
 
 		/// <summary>
@@ -234,10 +249,10 @@ namespace Microsoft.Maui.Platform
 			var blockedEdges = this.ResolveParentBlockedEdges(_blockedEdgesCache, ref _blockedEdgesCacheValid);
 
 			var manualInset = new UIEdgeInsets(
-					top: GetManualInsetForEdge(topRegion, sourceInsets.Top, blockedEdges[1]),
-					left: GetManualInsetForEdge(leftRegion, sourceInsets.Left, blockedEdges[0]),
-					bottom: GetManualInsetForEdge(bottomRegion, sourceInsets.Bottom, blockedEdges[3]),
-					right: GetManualInsetForEdge(rightRegion, sourceInsets.Right, blockedEdges[2])
+					top: GetManualInsetForEdge(1, topRegion, sourceInsets.Top, blockedEdges[1]),
+					left: GetManualInsetForEdge(0, leftRegion, sourceInsets.Left, blockedEdges[0]),
+					bottom: GetManualInsetForEdge(3, bottomRegion, sourceInsets.Bottom, blockedEdges[3]),
+					right: GetManualInsetForEdge(2, rightRegion, sourceInsets.Right, blockedEdges[2])
 				);
 
 			return manualInset;
@@ -284,10 +299,15 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
-		static nfloat GetManualInsetForEdge(SafeAreaRegions safeAreaRegion, nfloat safeAreaInset, bool isEdgeBlockedByParent)
+		static nfloat GetManualInsetForEdge(int edge, SafeAreaRegions safeAreaRegion, nfloat safeAreaInset, bool isEdgeBlockedByParent)
 		{
 			// Edge-to-edge content - no safe area padding
 			if (safeAreaRegion == SafeAreaRegions.None)
+				return 0;
+
+			// Ignore horizontal insets for SoftInput alone, but keep the Mac Catalyst title-bar inset.
+			if ((edge is 0 or 2 || (edge == 1 && !OperatingSystem.IsMacCatalyst())) &&
+				SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 				return 0;
 
 			// If an ancestor already applies a real, non-zero safe area inset for this exact
@@ -657,7 +677,8 @@ namespace Microsoft.Maui.Platform
 				var inflateWidth = width <= Bounds.Width &&
 					(horizontalInset + width) > Bounds.Width;
 				var inflateHeight = height <= Bounds.Height &&
-					(verticalInset + height) > Bounds.Height;
+					(verticalInset + height) > Bounds.Height &&
+					!IsLargeTitleTrackedScrollView();
 
 				// We do this to keep the content scrollable
 				// if we don't do this the ContentAdjustedInset + contentSize will cause the content to go off the screen and not be scrollable
@@ -731,6 +752,80 @@ namespace Microsoft.Maui.Platform
 
 			return contentSize;
 		}
+
+		/// <summary>
+		/// Whether this is the scroll view UIKit tracks for the large title of its navigation bar:
+		/// the content scroll view the controller sets explicitly or, otherwise, the scroll view reached
+		/// by following the first subview from the controller's view, for a controller whose navigation
+		/// bar shows large titles.
+		/// </summary>
+		bool IsLargeTitleTrackedScrollView()
+		{
+			UIResponder? responder = this;
+			while (responder is not null)
+			{
+				if (responder is UIViewController controller)
+				{
+					var navigationController = controller.NavigationController;
+					if (navigationController?.NavigationBar.PrefersLargeTitles != true)
+					{
+						return false;
+					}
+
+					while (controller.ParentViewController is { } parent && parent != navigationController)
+					{
+						controller = parent;
+					}
+
+					if (controller.NavigationItem.LargeTitleDisplayMode == UINavigationItemLargeTitleDisplayMode.Never ||
+						controller.View is null)
+					{
+						return false;
+					}
+
+					if ((OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)) &&
+						controller.GetContentScrollView(NSDirectionalRectEdge.Top) is { } explicitScrollView)
+					{
+						return explicitScrollView == this;
+					}
+
+					return IsFirstScrollViewInFirstSubviewChain(controller.View);
+				}
+
+				responder = responder.NextResponder;
+			}
+
+			return false;
+		}
+
+		bool IsFirstScrollViewInFirstSubviewChain(UIView? view)
+		{
+			var current = view?.Handle ?? NativeHandle.Zero;
+			var scrollViewClass = ObjCRuntime.Class.GetHandle(typeof(UIScrollView));
+
+			while (current != NativeHandle.Zero)
+			{
+				if (byte_objc_msgSend_NativeHandle(current, IsKindOfClassSelector, scrollViewClass) != 0)
+				{
+					return current == Handle;
+				}
+
+				var subviews = NativeHandle_objc_msgSend(current, SubviewsSelector);
+				current = subviews == NativeHandle.Zero ? NativeHandle.Zero : NativeHandle_objc_msgSend(subviews, FirstObjectSelector);
+			}
+
+			return false;
+		}
+
+		static NativeHandle IsKindOfClassSelector => ObjCRuntime.Selector.GetHandle("isKindOfClass:");
+		static NativeHandle SubviewsSelector => ObjCRuntime.Selector.GetHandle("subviews");
+		static NativeHandle FirstObjectSelector => ObjCRuntime.Selector.GetHandle("firstObject");
+
+		[DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static extern NativeHandle NativeHandle_objc_msgSend(NativeHandle receiver, NativeHandle selector);
+
+		[DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static extern byte byte_objc_msgSend_NativeHandle(NativeHandle receiver, NativeHandle selector, NativeHandle arg1);
 
 		bool IsInsidePageSheet()
 		{

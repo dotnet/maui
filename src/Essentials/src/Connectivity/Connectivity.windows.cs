@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using Windows.Networking.Connectivity;
+using Windows.Win32.Networking.NetworkListManager;
 
 namespace Microsoft.Maui.Networking
 {
@@ -39,28 +40,17 @@ namespace Microsoft.Maui.Networking
 				else
 				{
 					// Windows 10 workaround for https://github.com/microsoft/WindowsAppSDK/issues/2965
-					var networkList = ConnectivityNativeHelper.GetNetworkListManager();
-					var enumNetworks = networkList.GetNetworks(ConnectivityNativeHelper.NLM_ENUM_NETWORK.NLM_ENUM_NETWORK_CONNECTED);
-					var connectivity = ConnectivityNativeHelper.NLM_CONNECTIVITY.NLM_CONNECTIVITY_DISCONNECTED;
+					var connectivity = ConnectivityNativeHelper.GetConnectivity();
 
-					foreach (ConnectivityNativeHelper.INetwork networkInterface in enumNetworks)
-					{
-						if (networkInterface.IsConnected())
-						{
-							connectivity = networkInterface.GetConnectivity();
-							break;
-						}
-					}
-
-					if ((connectivity & (ConnectivityNativeHelper.NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV4_INTERNET | ConnectivityNativeHelper.NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV6_INTERNET)) != 0)
+					if ((connectivity & (NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV4_INTERNET | NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV6_INTERNET)) != 0)
 					{
 						return NetworkAccess.Internet;
 					}
-					else if ((connectivity & (ConnectivityNativeHelper.NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV4_LOCALNETWORK | ConnectivityNativeHelper.NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV6_LOCALNETWORK)) != 0)
+					else if ((connectivity & (NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV4_LOCALNETWORK | NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV6_LOCALNETWORK)) != 0)
 					{
 						return NetworkAccess.Local;
 					}
-					else if ((connectivity & (ConnectivityNativeHelper.NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV4_NOTRAFFIC | ConnectivityNativeHelper.NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV6_NOTRAFFIC)) != 0)
+					else if ((connectivity & (NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV4_NOTRAFFIC | NLM_CONNECTIVITY.NLM_CONNECTIVITY_IPV6_NOTRAFFIC)) != 0)
 					{
 						return NetworkAccess.Local;
 					}
