@@ -203,6 +203,35 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory(DisplayName = "Track subview is not painted with the Mac idiom")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MacIdiomDoesNotPaintTheTrackSubview(bool isOn)
+		{
+			// Device tests don't use the Mac idiom: it is passed explicitly
+			var switchStub = new SwitchStub
+			{
+				IsOn = isOn,
+				TrackColor = Colors.Red,
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(switchStub);
+				var uISwitch = GetNativeSwitch(handler);
+				var trackSubview = uISwitch.GetTrackSubview();
+				trackSubview.BackgroundColor = UIColor.Red;
+
+				uISwitch.UpdateTrackColor(switchStub, isMacIdiom: true);
+
+				Assert.Null(trackSubview.BackgroundColor);
+				if (isOn)
+				{
+					Assert.Equal(Colors.Red, uISwitch.OnTintColor.ToColor());
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Apple has not changed UITrack Subviews")]
 		public async Task UIViewSubviewExists()
 		{

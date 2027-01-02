@@ -1,5 +1,6 @@
 ﻿#nullable enable
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
@@ -13,25 +14,27 @@ public partial class ViewHandler
 {
 	readonly static ConditionalWeakTable<PlatformView, ViewHandler> FocusManagerMapping = new();
 
-	static ViewHandler()
+	static readonly Lazy<bool> FocusManagerEventsSubscribed = new(() =>
 	{
 		FocusManager.GotFocus += FocusManager_GotFocus;
 		FocusManager.LostFocus += FocusManager_LostFocus;
-	}
+		return true;
+	});
 
 	partial void ConnectingHandler(PlatformView? platformView)
 	{
 		if (platformView is not null)
 		{
+			_ = FocusManagerEventsSubscribed.Value;
 			FocusManagerMapping.Add(platformView, this);
 		}
 	}
 
+	[SuppressMessage("Performance", "CA1822", Justification = "Implements the instance disconnect hook shared across platforms.")]
 	partial void DisconnectingHandler(PlatformView platformView)
 	{
 		ControlExtensions.BackgroundImageRequests.Begin(platformView);
 		FocusManagerMapping.Remove(platformView);
-		UpdateIsFocused(false);
 	}
 
 	static partial void MappingFrame(IViewHandler handler, IView view)
@@ -195,45 +198,6 @@ public partial class ViewHandler
 		}
 	}
 
-	internal static void ShowContextFlyoutWindows(IViewHandler handler, IView view)
-	{
-		if (handler.VirtualView != view || handler.PlatformView is not PlatformView target)
-		{
-			throw new InvalidOperationException("The context-flyout target must have a connected handler.");
-		}
-
-		if (!target.DispatcherQueue.HasThreadAccess)
-		{
-			throw new InvalidOperationException("Context flyouts must be presented on the target's UI thread.");
-		}
-
-		if (!target.IsLoaded || target.XamlRoot is null ||
-			target.Visibility != Microsoft.UI.Xaml.Visibility.Visible || !target.IsHitTestVisible ||
-			target is Microsoft.UI.Xaml.Controls.Control { IsEnabled: false } ||
-			!view.IsEnabled || view.InputTransparent || view.Visibility != Visibility.Visible)
-		{
-			throw new InvalidOperationException("The context-flyout target must be loaded, visible, enabled, and accept input.");
-		}
-
-		if (view is not IContextFlyoutElement { ContextFlyout: IMenuFlyout { Count: > 0 } flyout })
-		{
-			throw new InvalidOperationException("A nonempty menu flyout must be attached to the target.");
-		}
-
-		if (target.ContextFlyout is not Microsoft.UI.Xaml.Controls.MenuFlyout { Items.Count: > 0 } platformFlyout ||
-			!ReferenceEquals(flyout.Handler?.PlatformView, platformFlyout))
-		{
-			throw new InvalidOperationException("The target must have its menu flyout attached to the native view.");
-		}
-
-		if (platformFlyout.IsOpen)
-		{
-			return;
-		}
-
-		platformFlyout.ShowAt(target);
-	}
-
 	internal static void MapContextFlyout(IElementHandler handler, IContextFlyoutElement contextFlyoutContainer)
 	{
 		_ = handler.MauiContext ?? throw new InvalidOperationException($"The handler's {nameof(handler.MauiContext)} cannot be null.");
@@ -257,7 +221,19 @@ public partial class ViewHandler
 		}
 	}
 
-	internal virtual bool PreventGestureBubbling => false;
+	internal virtual bool PreventGestureBubbling
+		=> this switch
+		{
+			ButtonHandler => true,
+			DatePickerHandler => true,
+			StepperHandler => true,
+			SliderHandler => true,
+			SwitchHandler => true,
+			TimePickerHandler => true,
+			ImageButtonHandler => true,
+			RadioButtonHandler => true,
+			_ => false,
+		};
 
 	static void FocusManager_GotFocus(object? sender, FocusManagerGotFocusEventArgs e)
 	{
@@ -270,6 +246,25 @@ public partial class ViewHandler
 	static void FocusManager_LostFocus(object? sender, FocusManagerLostFocusEventArgs e)
 	{
 		if (e.OldFocusedElement is PlatformView platformView && FocusManagerMapping.TryGetValue(platformView, out ViewHandler? handler))
+		{
+			handler.UpdateIsFocused(false);
+		}
+	}
+
+	/// <summary>
+	/// Updates <see cref="IView.IsFocused"/> for <paramref name="element"/> if WinUI has already moved focus away from it.
+	/// </summary>
+	/// <remarks>
+	/// <see cref="FocusManager.LostFocus"/> is raised asynchronously, so state published from the same input
+	/// (for example a CollectionView selection) can otherwise reach the virtual view before Unfocused.
+	/// The later LostFocus notification is a no-op because IsFocused is already false.
+	/// </remarks>
+	internal static void UpdateIsFocusedIfFocusMoved(DependencyObject? element)
+	{
+		if (element is PlatformView platformView &&
+			platformView.XamlRoot is { } xamlRoot &&
+			!ReferenceEquals(FocusManager.GetFocusedElement(xamlRoot), platformView) &&
+			FocusManagerMapping.TryGetValue(platformView, out ViewHandler? handler))
 		{
 			handler.UpdateIsFocused(false);
 		}
