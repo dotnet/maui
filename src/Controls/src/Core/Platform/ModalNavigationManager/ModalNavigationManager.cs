@@ -1303,7 +1303,14 @@ namespace Microsoft.Maui.Controls.Platform
 			if (applyNow)
 				_pendingPopAnimations.Remove(modal);
 
-			CompleteModalPop(modal, popFinished);
+#if WINDOWS
+			// A deferred pop leaves the modal presented, and reconciliation waits for its handler.
+			// The built-in Windows platform pop disconnects the handlers later in RemovePage.
+			bool disconnectHandlers = !_useBuiltInPlatform || applyNow || !isPresented;
+#else
+			bool disconnectHandlers = true;
+#endif
+			CompleteModalPop(modal, popFinished, disconnectHandlers);
 
 			if (!applyNow)
 				SyncModalStackWhenPlatformIsReady();
@@ -1313,7 +1320,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		bool IsModalRoot(Page modal) => ReferenceEquals(_window.Page, modal);
 
-		void CompleteModalPop(Page modal, TaskCompletionSource<bool> popFinished)
+		void CompleteModalPop(Page modal, TaskCompletionSource<bool> popFinished, bool disconnectHandlers = true)
 		{
 			InvokeQueuedCallback(() => modal.Parent?.RemoveLogicalChild(modal));
 			// Preserve reentrant navigation from ModalPopped once the dismissal is finished.
@@ -1322,7 +1329,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (FireLifeCycleEvents)
 			{
-				InvokeQueuedCallback(() => modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop)));
+				InvokeQueuedCallback(() => modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop), disconnectHandlers));
 				InvokeQueuedCallback(() => CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(modal, NavigationType.Pop)));
 			}
 		}

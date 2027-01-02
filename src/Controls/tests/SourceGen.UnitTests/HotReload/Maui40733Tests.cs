@@ -515,11 +515,13 @@ public class Maui40733Tests
 		harness.Compile(generation[1]);
 	}
 
-	// A patch that can't be represented falls back to a structural reset: an empty UpdateComponent().
+	// A patch that can't be represented falls back to a structural reset: an empty UpdateComponent()
+	// whose signal type reports RequiresReload() => true (#40610).
 	static void AssertPatchDiscarded(string? update)
 	{
 		Assert.NotNull(update);
-		Assert.Contains("Fingerprint() => \"\";", update, StringComparison.Ordinal);
+		Assert.Contains("RequiresReload() => true", update, StringComparison.Ordinal);
+		Assert.DoesNotContain("XamlComponentRegistry", update, StringComparison.Ordinal);
 	}
 
 	[MetadataUpdateFact]

@@ -511,6 +511,102 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		}
 
 		[Fact]
+		public async Task Video_Capture_Returned_Uri_Is_Copied_For_Live_Result_Without_Duplicate_Recovery()
+		{
+			var videoPath = CreateNonEmptyMediaFile(FileExtensions.Mp4);
+			using var permissions = TrackPickerUriPermissions();
+			var pendingCapture = MediaPickerRecoveryManager.BeginOperation(
+				RecoveredMediaPickerResultKind.CaptureVideo,
+				[],
+				PersistedPhotoProcessingOptions.Default);
+
+			Assert.True(MediaPickerRecoveryManager.RecordVideoCaptureCallbackResult(true, CreateContentUri(videoPath)));
+			Assert.Equal(PendingMediaPickerState.ResultAccepted, GetActiveOperation()?.State);
+
+			var paths = await MediaPickerRecoveryManager.MaterializeAcceptedFilePathsAsync(
+				pendingCapture.Id, throwOnMaterializationFailure: true);
+			var copiedPath = Assert.Single(paths);
+			try
+			{
+				Assert.NotEqual(videoPath, copiedPath);
+				Assert.Equal(File.ReadAllBytes(videoPath), File.ReadAllBytes(copiedPath));
+
+				MediaPickerRecoveryManager.ClearActiveOperation(pendingCapture.Id);
+				Assert.Empty(await MediaPicker.GetRecoveredMediaPickerResultsAsync());
+			}
+			finally
+			{
+				File.Delete(copiedPath);
+				File.Delete(videoPath);
+			}
+		}
+
+		[Fact]
+		public async Task Video_Capture_Returned_Uri_Is_Recovered_After_Process_Recreation()
+		{
+			var videoPath = CreateNonEmptyMediaFile(FileExtensions.Mp4);
+			using var permissions = TrackPickerUriPermissions();
+			var pendingCapture = MediaPickerRecoveryManager.BeginOperation(
+				RecoveredMediaPickerResultKind.CaptureVideo,
+				[],
+				PersistedPhotoProcessingOptions.Default);
+
+			SimulateProcessRecreation();
+			await MediaPickerRecoveryManager.RecoverOrphanedVideoCaptureResultAsync(true, CreateContentUri(videoPath));
+
+			var result = Assert.Single(await MediaPicker.GetRecoveredMediaPickerResultsAsync());
+			var copiedPath = GetSingleRecoveredFile(result).FullPath;
+			try
+			{
+				Assert.Equal(pendingCapture.Id, result.Id);
+				Assert.Equal(RecoveredMediaPickerResultKind.CaptureVideo, result.Kind);
+				Assert.NotEqual(videoPath, copiedPath);
+				Assert.Equal(File.ReadAllBytes(videoPath), File.ReadAllBytes(copiedPath));
+				Assert.Null(GetActiveOperation());
+			}
+			finally
+			{
+				File.Delete(copiedPath);
+				File.Delete(videoPath);
+			}
+		}
+
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task Video_Capture_Canceled_Or_Missing_Uri_Does_Not_Recover(bool success, bool hasUri)
+		{
+			var videoPath = CreateExternalMediaFile(FileExtensions.Mp4);
+			MediaPickerRecoveryManager.BeginOperation(
+				RecoveredMediaPickerResultKind.CaptureVideo,
+				[],
+				PersistedPhotoProcessingOptions.Default);
+
+			SimulateProcessRecreation();
+			await MediaPickerRecoveryManager.RecoverOrphanedVideoCaptureResultAsync(
+				success, hasUri ? CreateFileUri(videoPath) : null);
+
+			Assert.Empty(await MediaPicker.GetRecoveredMediaPickerResultsAsync());
+			Assert.Null(GetActiveOperation());
+		}
+
+		[Fact]
+		public async Task Video_Capture_With_Output_File_Does_Not_Require_Returned_Uri()
+		{
+			var capturePath = CreateNonEmptyMediaFile(FileExtensions.Mp4);
+			var pendingCapture = MediaPickerRecoveryManager.BeginOperation(
+				RecoveredMediaPickerResultKind.CaptureVideo,
+				[capturePath],
+				PersistedPhotoProcessingOptions.Default);
+
+			Assert.True(MediaPickerRecoveryManager.RecordVideoCaptureCallbackResult(true, null));
+			var paths = await MediaPickerRecoveryManager.MaterializeAcceptedFilePathsAsync(
+				pendingCapture.Id, throwOnMaterializationFailure: true);
+
+			Assert.Equal(capturePath, Assert.Single(paths));
+		}
+
+		[Fact]
 		public async Task App_Startup_Scan_Does_Not_Promote_Pending_Capture_When_Callback_Is_Not_Replayed()
 		{
 			var capturePath = CreateNonEmptyMediaFile(FileExtensions.Jpg);

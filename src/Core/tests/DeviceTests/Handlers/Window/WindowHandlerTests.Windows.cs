@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Windows.Graphics;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.DeviceTests
@@ -159,6 +161,71 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(page.Content);
 				Assert.Empty(page.Children);
 			});
+		}
+
+		[Theory]
+		[InlineData(AppTheme.Light, AppTheme.Dark)]
+		[InlineData(AppTheme.Dark, AppTheme.Light)]
+		public async Task WindowTitleForegroundUpdatesWhenUserAppThemeChanges(AppTheme initialTheme, AppTheme changedTheme)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var app = Application.Current;
+				var originalTheme = app.UserAppTheme;
+				try
+				{
+					app.UserAppTheme = initialTheme;
+					var window = new Window(new ContentPage())
+					{
+						Title = "Issue 40066"
+					};
+
+					await RunWindowTest(window, async handler =>
+					{
+						var root = Assert.IsType<WindowRootView>(handler.MauiContext.GetNavigationRootManager().RootView);
+						await AssertEventually(() => root.AppTitle is { IsLoaded: true },
+							message: "The native window title did not load.");
+
+						var title = root.AppTitle;
+						Assert.Equal(window.Title, title.Text);
+						Assert.Equal(WVisibility.Visible, title.Visibility);
+						Assert.True(title.ActualWidth > 0 && title.ActualHeight > 0);
+
+						// Check the displayed title's brush, not just the root's theme or foreground.
+						await AssertForegroundForTheme(root, title, initialTheme, "initially");
+
+						// A missed update depends on timing, so one round isn't enough to catch it.
+						for (int round = 1; round <= 5; round++)
+						{
+							app.UserAppTheme = changedTheme;
+							await AssertForegroundForTheme(root, title, changedTheme, $"after changing to it in round {round}");
+
+							app.UserAppTheme = initialTheme;
+							await AssertForegroundForTheme(root, title, initialTheme, $"after returning to it in round {round}");
+						}
+					});
+				}
+				finally
+				{
+					app.UserAppTheme = originalTheme;
+				}
+			});
+
+			// Title text is black in the light theme and white in the dark theme. Only its opacity depends on whether
+			// the window is active, which can change at any time during the test.
+			static async Task AssertForegroundForTheme(WindowRootView root, UI.Xaml.Controls.TextBlock title, AppTheme theme, string step)
+			{
+				byte expected = theme == AppTheme.Dark ? byte.MaxValue : byte.MinValue;
+				bool matches = await Wait(() => title.Foreground is UI.Xaml.Media.SolidColorBrush { Color: var color }
+					&& color.R == expected && color.G == expected && color.B == expected);
+
+				Assert.True(matches, $"Issue 40066: window title foreground does not match the {theme} theme {step}. " +
+					$"Title={Describe(title.Foreground)}, Root={Describe(root.WindowTitleForeground)}, " +
+					$"Container={Describe((root.AppTitleBarContainer as UI.Xaml.Controls.Control)?.Foreground)}, ActualTheme={root.ActualTheme}.");
+			}
+
+			static string Describe(UI.Xaml.Media.Brush brush) =>
+				brush is UI.Xaml.Media.SolidColorBrush solid ? solid.Color.ToString() : brush?.GetType().Name ?? "null";
 		}
 
 		[Fact]

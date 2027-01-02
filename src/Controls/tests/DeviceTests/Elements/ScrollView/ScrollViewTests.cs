@@ -9,6 +9,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -138,6 +139,141 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AssertionExtensions.WaitForGC(viewReference, handlerReference, platformReference);
 		}
+
+#if !WINDOWS
+		[Fact]
+		public async Task RecreatedHandlerUpdatesOffsetsWithoutRaisingScrolled()
+		{
+			var scrollView = new ScrollView
+			{
+				Content = new Label { HeightRequest = 1000 },
+				HeightRequest = 200
+			};
+			var layout = new Grid { Children = { scrollView } };
+			var scrolledCount = 0;
+			void OnScrolled(object sender, ScrolledEventArgs e) => scrolledCount++;
+			scrollView.Scrolled += OnScrolled;
+
+			SetupBuilder();
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await scrollView.ScrollToAsync(0, 300, false);
+				await WaitAssert(() => scrollView.ScrollY > 0, timeout: 5000);
+
+				var oldPlatformView = scrollView.Handler.PlatformView;
+				scrolledCount = 0;
+
+				layout.Children.Remove(scrollView);
+				scrollView.DisconnectHandlers();
+				layout.Children.Add(scrollView);
+
+				await WaitForScrollViewOffsetsAsync(scrollView, oldPlatformView);
+
+				Assert.Equal(0, scrolledCount);
+			});
+		}
+
+#if !WINDOWS
+		[Fact]
+		public async Task RecreatedHandlerUpdatesBothOffsetsWithoutRaisingScrolled()
+		{
+			var scrollView = new ScrollView
+			{
+				Orientation = ScrollOrientation.Both,
+				Content = new Label { WidthRequest = 1500, HeightRequest = 1500 },
+				WidthRequest = 200,
+				HeightRequest = 200
+			};
+			var layout = new Grid { Children = { scrollView } };
+			var scrolledCount = 0;
+			void OnScrolled(object sender, ScrolledEventArgs e) => scrolledCount++;
+			scrollView.Scrolled += OnScrolled;
+
+			SetupBuilder();
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await scrollView.ScrollToAsync(300, 300, animated: false);
+				await WaitForScrollViewOffsetsAsync(scrollView, requireBothOffsets: true);
+
+				var oldPlatformView = scrollView.Handler.PlatformView;
+				scrolledCount = 0;
+
+				layout.Children.Remove(scrollView);
+				scrollView.DisconnectHandlers();
+				layout.Children.Add(scrollView);
+
+				await WaitForScrollViewOffsetsAsync(scrollView, oldPlatformView, requireBothOffsets: false);
+
+				Assert.Equal(0, scrolledCount);
+			});
+		}
+#endif
+
+		async Task WaitForScrollViewOffsetsAsync(
+			ScrollView scrollView,
+			object oldPlatformView = null,
+			bool requireBothOffsets = false)
+		{
+			var deadline = DateTime.UtcNow.AddSeconds(5);
+			while (DateTime.UtcNow < deadline)
+			{
+				var synchronized = await InvokeOnMainThreadAsync(() =>
+					scrollView.Handler?.PlatformView is { } platformView &&
+					(oldPlatformView is null || !ReferenceEquals(oldPlatformView, platformView)) &&
+					HasNativeLayout(scrollView) &&
+					Math.Abs(scrollView.ScrollY - GetNativeVerticalOffset(scrollView)) < 1 &&
+					Math.Abs(scrollView.ScrollX - GetNativeHorizontalOffset(scrollView)) < 1 &&
+					(!requireBothOffsets ||
+						(scrollView.ScrollX > 0 &&
+						scrollView.ScrollY > 0 &&
+						GetNativeHorizontalOffset(scrollView) > 0 &&
+						GetNativeVerticalOffset(scrollView) > 0)));
+
+				if (synchronized)
+				{
+					return;
+				}
+
+				await Task.Delay(100);
+			}
+
+			Assert.Fail("The ScrollView did not lay out with matching virtual and native offsets.");
+		}
+
+#if ANDROID
+		static bool HasNativeLayout(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView &&
+			platformView.Width > 0 &&
+			platformView.Height > 0;
+
+		static double GetNativeHorizontalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView { Context: { } context } platformView
+				? context.FromPixels(platformView.HorizontalScrollOffset)
+				: double.NaN;
+
+		static double GetNativeVerticalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView { Context: { } context } platformView
+				? context.FromPixels(platformView.ScrollY)
+				: double.NaN;
+#elif IOS || MACCATALYST
+		static bool HasNativeLayout(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView &&
+			platformView.Bounds.Width > 0 &&
+			platformView.Bounds.Height > 0;
+
+		static double GetNativeHorizontalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView
+				? platformView.ContentOffset.X + platformView.AdjustedContentInset.Left
+				: double.NaN;
+
+		static double GetNativeVerticalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView
+				? platformView.ContentOffset.Y + platformView.AdjustedContentInset.Top
+				: double.NaN;
+#endif
+#endif
 
 		[Fact(DisplayName = "ScrollView inside layouts do not grow")]
 		public async Task DoesNotGrow()

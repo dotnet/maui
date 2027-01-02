@@ -289,7 +289,7 @@ namespace Microsoft.Maui.Platform
 			// skipping the dispatch would leave the keyboard-height padding on the view for good.
 			if (insets is null || v is null ||
 				(!insets.HasInsets && !IsViewTracked(v)) ||
-				(IsImeAnimating && !_viewsAttachedDuringImeAnimation.Contains(v)))
+				(IsImeAnimating && !_viewsAttachedDuringImeAnimation.Contains(v) && DefersImeInsetsUntilAnimationEnds(v)))
 			{
 				if (IsImeAnimating && v is not null)
 				{
@@ -305,6 +305,12 @@ namespace Microsoft.Maui.Platform
 
 			if (IsImeAnimating)
 			{
+				// Resize views bypass the gate but still need per-frame insets while the IME closes.
+				if (!_viewsAttachedDuringImeAnimation.Remove(v) && v is ICrossPlatformLayoutBacking)
+				{
+					_imeAnimationViews.Add(v);
+				}
+
 				// The exemption is one-shot: it exists to give a freshly attached view its initial
 				// padding, and after this first successful apply the view is correct and gets gated
 				// like every other view for the rest of the animation. The insets it just applied
@@ -796,6 +802,13 @@ namespace Microsoft.Maui.Platform
 				_shouldApplyAnimatedImeClosingInsets = (attributes.SoftInputMode & SoftInput.MaskAdjust) == SoftInput.AdjustResize;
 			}
 		}
+
+		static bool DefersImeInsetsUntilAnimationEnds(AView view) =>
+			(view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? view.Context?.GetActivity()?.Window?.Attributes) is not WindowManagerLayoutParams attributes ||
+			!AppliesEndStateImeInsetsWhenAnimationStarts(attributes.SoftInputMode);
+
+		internal static bool AppliesEndStateImeInsetsWhenAnimationStarts(SoftInput softInputMode) =>
+			(softInputMode & SoftInput.MaskAdjust) == SoftInput.AdjustResize;
 
 		internal static bool ShouldApplyAnimatedImeInsets(SoftInput softInputMode)
 		{

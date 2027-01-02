@@ -335,6 +335,7 @@ public static partial class AppHostBuilderExtensions
 		Element.RemapIfNeeded();
 		Application.RemapForControls();
 		VisualElement.RemapIfNeeded();
+		Label.RemapIfNeeded();
 		Button.RemapForControls();
 		DatePicker.RemapForControls();
 		RadioButton.RemapForControls();

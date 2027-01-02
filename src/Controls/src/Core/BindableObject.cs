@@ -849,22 +849,27 @@ namespace Microsoft.Maui.Controls
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, requestedValue, currentlyApplying, attributes, specificity, silent, fromBinding, writeBack);
-
-				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
-				if (delayQueue != null)
+				try
 				{
-					while (delayQueue.Count > 0)
+					SetValueActual(property, context, value, requestedValue, currentlyApplying, attributes, specificity, silent, fromBinding, writeBack);
+
+					Queue<SetValueArgs> delayQueue = context.DelayedSetters;
+					if (delayQueue != null)
 					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s.CanApply())
-							SetValueActual(s.Property, s.Context, s.Value, s.RequestedValue, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.FromBinding, s.WriteBack);
+						while (delayQueue.Count > 0)
+						{
+							SetValueArgs s = delayQueue.Dequeue();
+							if (s != null && s.CanApply())
+								SetValueActual(s.Property, s.Context, s.Value, s.RequestedValue, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.FromBinding, s.WriteBack);
+						}
 					}
-
-					context.DelayedSetters = null;
 				}
-
-				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+				finally
+				{
+					// Discard queued writes after a failure rather than applying them on a later write.
+					context.DelayedSetters = null;
+					context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+				}
 			}
 		}
 

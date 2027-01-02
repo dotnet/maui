@@ -16,8 +16,8 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 [Collection("XamlHotReloadTests")]
 public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 {
-	private record AdditionalXamlFile(string Path, string Content, bool EnableIncrementalHotReload = true)
-		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: null, ManifestResourceName: null, TargetFramework: null, NoWarn: null, EnableIncrementalHotReload: EnableIncrementalHotReload);
+	private record AdditionalXamlFile(string Path, string Content, bool EnableIncrementalHotReload = true, string? XamlHotReload = null)
+		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: null, ManifestResourceName: null, TargetFramework: null, NoWarn: null, EnableIncrementalHotReload: EnableIncrementalHotReload, XamlHotReload: XamlHotReload);
 
 	public CodeBehindFieldStabilityTests() => XamlHotReloadState.Reset();
 
@@ -148,11 +148,14 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		}
 	}
 
+	// With incremental Hot Reload, the InitializeComponentRuntime fallback is only generated when
+	// the IDE uses legacy XAML Hot Reload (MauiXamlHotReload=Legacy).
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void RuntimeInflation_PreservesXNameWhitespaceInNameScopeLookup(bool enableIncrementalHotReload)
 	{
+		var xamlHotReload = enableIncrementalHotReload ? "Legacy" : null;
 		const string codeBehind = """
 			using Microsoft.Maui.Controls;
 			using Microsoft.Maui.Controls.Xaml;
@@ -180,7 +183,7 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 			</ContentPage>
 			""";
 
-		var xamlFile = new AdditionalXamlFile("RuntimeXNameWhitespace.xaml", xamlV1, enableIncrementalHotReload);
+		var xamlFile = new AdditionalXamlFile("RuntimeXNameWhitespace.xaml", xamlV1, enableIncrementalHotReload, xamlHotReload);
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
 		var (_, result, updatedCompilation, diagnostics) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(compilation, ApplyChanges, xamlFile);
 		var output = GetCbOutput(result);
@@ -191,7 +194,7 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation currentCompilation)
 		{
-			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2, enableIncrementalHotReload);
+			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2, enableIncrementalHotReload, xamlHotReload);
 			return (driver.ReplaceAdditionalText(xamlFile.Text, newXamlFile.Text), currentCompilation);
 		}
 	}
@@ -751,6 +754,162 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		{
 			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2);
 			return (driver.ReplaceAdditionalText(xamlFile.Text, newXamlFile.Text), currentCompilation);
+		}
+	}
+
+	// The root x:Name field is typed as the x:Class (#41391); Hot Reload must assign it using that type.
+	[Fact]
+	public void RenamingRootXName_AssignsXClassTypedField_AndGeneratedCodeCompiles()
+	{
+		const string codeBehind = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class RenamingRootXName : ContentPage
+			{
+				public RenamingRootXName() => InitializeComponent();
+			}
+			""";
+		const string xamlV1 = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.RenamingRootXName"
+			             x:Name="Root">
+				<Label />
+			</ContentPage>
+			""";
+		const string xamlV2 = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.RenamingRootXName"
+			             x:Name="NewRoot">
+				<Label />
+			</ContentPage>
+			""";
+
+		var xamlFile = new AdditionalXamlFile("RenamingRootXName.xaml", xamlV1);
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
+
+		var (_, result2, updatedCompilation2, diagnostics2) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(compilation, ApplyChanges, xamlFile);
+
+		AssertNoErrors(diagnostics2, updatedCompilation2);
+		var cbOutput2 = GetCbOutput(result2);
+		Assert.Contains("global::Test.RenamingRootXName Root", cbOutput2, StringComparison.Ordinal);
+		Assert.Contains("global::Test.RenamingRootXName NewRoot", cbOutput2, StringComparison.Ordinal);
+		Assert.Contains("this.NewRoot = (global::Test.RenamingRootXName)this;", GetUcOutputFromResult(result2), StringComparison.Ordinal);
+
+		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
+		{
+			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2);
+			return (driver.ReplaceAdditionalText(xamlFile.Text, newXamlFile.Text), compilation);
+		}
+	}
+
+	// Moving the root's x:Name to a child of the root's base type must not assign the base-typed
+	// child to the x:Class-typed field preserved from the previous generation.
+	[Fact]
+	public void MovingRootXNameToBaseTypedChild_SkipsAssignment_AndGeneratedCodeCompiles()
+	{
+		const string codeBehind = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class MovingRootXName : ContentView
+			{
+				public MovingRootXName() => InitializeComponent();
+			}
+			""";
+		const string xamlV1 = """
+			<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.MovingRootXName"
+			             x:Name="Root">
+				<ContentView />
+			</ContentView>
+			""";
+		const string xamlV2 = """
+			<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.MovingRootXName">
+				<ContentView x:Name="Root" />
+			</ContentView>
+			""";
+
+		var xamlFile = new AdditionalXamlFile("MovingRootXName.xaml", xamlV1);
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
+
+		var (_, result2, updatedCompilation2, diagnostics2) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(compilation, ApplyChanges, xamlFile);
+
+		AssertNoErrors(diagnostics2, updatedCompilation2);
+		Assert.Contains("global::Test.MovingRootXName Root", GetCbOutput(result2), StringComparison.Ordinal);
+		Assert.DoesNotContain("this.Root = ", GetIcOutput(updatedCompilation2), StringComparison.Ordinal);
+		Assert.DoesNotContain("this.Root = ", GetUcOutputFromResult(result2), StringComparison.Ordinal);
+
+		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
+		{
+			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2);
+			return (driver.ReplaceAdditionalText(xamlFile.Text, newXamlFile.Text), compilation);
+		}
+	}
+
+	// The x:Class contract must resolve to the x:Class itself, not to a same-named "<x:Class>Extension" markup extension.
+	[Fact]
+	public void RootXName_WithSameNamedMarkupExtension_IsStillAssigned()
+	{
+		const string codeBehind = """
+			using System;
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class RootWithExt : ContentPage
+			{
+				public RootWithExt() => InitializeComponent();
+			}
+
+			public class RootWithExtExtension : IMarkupExtension
+			{
+				public object ProvideValue(IServiceProvider serviceProvider) => this;
+			}
+			""";
+		const string xamlV1 = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.RootWithExt"
+			             x:Name="Root">
+				<Label />
+			</ContentPage>
+			""";
+		const string xamlV2 = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.RootWithExt"
+			             x:Name="Root">
+				<Label Text="Hello" />
+			</ContentPage>
+			""";
+
+		var xamlFile = new AdditionalXamlFile("RootWithExt.xaml", xamlV1);
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
+
+		var (_, result2, updatedCompilation2, diagnostics2) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(compilation, ApplyChanges, xamlFile);
+
+		AssertNoErrors(diagnostics2, updatedCompilation2);
+		Assert.Contains("global::Test.RootWithExt Root", GetCbOutput(result2), StringComparison.Ordinal);
+		Assert.Contains("this.Root = ", GetIcOutput(updatedCompilation2), StringComparison.Ordinal);
+
+		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
+		{
+			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2);
+			return (driver.ReplaceAdditionalText(xamlFile.Text, newXamlFile.Text), compilation);
 		}
 	}
 

@@ -9,7 +9,12 @@ namespace Microsoft.Maui.Controls
 	/// <summary>A <see cref="Microsoft.Maui.Controls.View"/> that displays text.</summary>
 	public partial class Label
 	{
-		static Label() => RemapForControls();
+		static Label() => RemapIfNeeded();
+
+		// UseMauiApp calls this so the Controls remaps run before the app customizes LabelHandler.Mapper;
+		// remapping only when the Label type initializes would replace those customizations.
+		internal static new void RemapIfNeeded() =>
+			RemappingHelper.RemapIfNeeded(typeof(Label), RemapForControls);
 
 		private new static void RemapForControls()
 		{

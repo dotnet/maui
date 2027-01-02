@@ -320,7 +320,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			OnCollectionViewUpdating(args);
-			update(collectionView);
+			Items2.LayoutFactory2.PerformItemsUpdate(collectionView, update);
 			OnCollectionViewUpdated(args);
 		}
 

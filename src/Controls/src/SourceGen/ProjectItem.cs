@@ -45,6 +45,14 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 		}
 	}
 
+	bool UsesLegacyHotReload
+		=> Options.GetValueOrNull("build_property.MauiXamlHotReload")?.Trim().Equals("Legacy", StringComparison.OrdinalIgnoreCase) == true;
+
+	// Legacy mode must provide a fallback for pages that would otherwise use incremental Hot Reload,
+	// even when the project disables XAML diagnostics.
+	public bool EnableLegacyHotReload
+		=> UsesLegacyHotReload ? EnableDiagnostics || IsIncrementalHotReloadRequested : EnableDiagnostics && !IsIncrementalHotReloadRequested;
+
 	/// <summary>
 	/// Whether to emit <c>XamlComponentRegistry.Register()</c> calls and the
 	/// <c>XamlIncrementalHotReloadHandler.Track()</c> call into the generated
@@ -52,6 +60,9 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	/// Defaults to <see langword="false"/> until the feature is complete.
 	/// </summary>
 	public bool EnableIncrementalHotReload
+		=> !UsesLegacyHotReload && IsIncrementalHotReloadRequested;
+
+	bool IsIncrementalHotReloadRequested
 	{
 		get
 		{

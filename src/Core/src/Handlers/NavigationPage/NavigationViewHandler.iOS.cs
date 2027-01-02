@@ -211,9 +211,17 @@ namespace Microsoft.Maui.Handlers
 					{
 						// Pop to root
 						var rootVC = GetOrCreateViewController(newStack[0]);
-						SetPendingNavigationStack(newStack, args.NavigationStack);
+						var pendingStack = SetPendingNavigationStack(newStack, args.NavigationStack);
 						_requestedViewControllerEnteredStack = true;
-						navManager.PopToRootViewController(rootVC, animated);
+
+						bool isOnscreen = navManager.NavigationController.ViewIfLoaded?.Window is not null;
+						navManager.PopToRootViewController(rootVC, animated && isOnscreen);
+						// Only offscreen tabs need the fallback: onscreen pops wait for UIKit to show the root.
+						if (!isOnscreen && ReferenceEquals(_pendingNavigationStack, pendingStack))
+						{
+							navManager.UpdateTopVCCache(rootVC);
+							CompletePendingNavigation();
+						}
 
 						return;
 					}
@@ -303,6 +311,31 @@ namespace Microsoft.Maui.Handlers
 				_unsyncedNativePops.InsertRange(0, poppedViews);
 				NavigationStack = NavigationStack.Except(poppedViews).ToList();
 			}
+		}
+
+		void CompletePendingNavigation()
+		{
+			if (_pendingNavigationStack is not { } pendingStack)
+				return;
+
+			_pendingNavigationStack = null;
+			_pendingNavigationRequestedStack = null;
+
+			// Re-pushing a popped page must create a fresh VC and refresh its loaded state.
+			if (pendingStack.Count < NavigationStack.Count)
+			{
+				var newSet = new HashSet<IView>(pendingStack);
+				foreach (var view in NavigationStack)
+				{
+					if (!newSet.Contains(view) && _viewControllerMap.Remove(view, out var vc))
+					{
+						(vc as IDisposable)?.Dispose();
+					}
+				}
+			}
+
+			NavigationStack = pendingStack;
+			NavigationView.NavigationFinished(pendingStack);
 		}
 
 		bool SyncMiddleOfStack(IReadOnlyList<IView> newStack)

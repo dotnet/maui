@@ -501,6 +501,23 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
+		/// <summary>
+		/// Gets an already materialized <see cref="Style"/> stored for <paramref name="key"/> with
+		/// <see cref="Style.CanCascade"/> set, without invoking lazy factories.
+		/// </summary>
+		internal bool TryGetMaterializedCascadingStyle(string key, out Style style)
+		{
+			if (TryGetLocalMaterializedValue(key, out var value))
+			{
+				style = value as Style;
+				return style?.CanCascade == true;
+			}
+			if (_mergedInstance is not null)
+				return _mergedInstance.TryGetMaterializedCascadingStyle(key, out style);
+			style = null;
+			return false;
+		}
+
 		bool TryGetMergedDictionaryValue(string key, out object value, out ResourceDictionary source)
 		{
 			var dictionaries = (ObservableCollection<ResourceDictionary>)MergedDictionaries;

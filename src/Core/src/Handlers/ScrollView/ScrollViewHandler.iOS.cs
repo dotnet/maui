@@ -75,6 +75,17 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			_eventProxy.Connect(VirtualView, platformView);
+			UpdateVirtualViewOffsets(platformView);
+		}
+
+		void UpdateVirtualViewOffsets(UIScrollView platformView)
+		{
+			var (horizontalOffset, verticalOffset) = GetContentCoordinateOffsets(platformView);
+
+			if (VirtualView is IScrollOffsetReceiver receiver)
+			{
+				receiver.UpdateScrollOffsets(horizontalOffset, verticalOffset);
+			}
 		}
 
 		protected override void DisconnectHandler(UIScrollView platformView)
