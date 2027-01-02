@@ -411,7 +411,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			var font = button.TitleLabel.Font;
 
 			var configuration = UIButtonConfiguration.PlainButtonConfiguration;
-			configuration.Title = title;
 			configuration.ContentInsets = new NSDirectionalEdgeInsets(0, 15, 0, 15);
 			configuration.BaseForegroundColor = UIColor.White;
 			configuration.TitleTextAttributesTransformer = (attributes) =>
@@ -427,6 +426,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			configuration.Background = backgroundConfiguration;
 
 			button.Configuration = configuration;
+			button.SetTitle(title, UIControlState.Normal);
 
 			// Apply the configuration now so the TitleLabel can be measured before the button is laid out.
 			button.UpdateConfiguration();
