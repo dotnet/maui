@@ -3,6 +3,8 @@ using System;
 using Android.Content;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.DrawerLayout.Widget;
+using AndroidX.Fragment.App;
+using AndroidX.Lifecycle;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Hosting.Internal;
@@ -54,7 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers
         // Matches ShellFlyoutRenderer's DrawChild + Paint approach using Paint with gradient shader.
         ScrimBrushDrawable? _scrimDrawable;
 
-        // Pending fragment transaction (from RunOrWaitForResume, same as FlyoutViewHandler)
+        // Pending initial fragment transaction.
         IDisposable? _pendingFragment;
 
         bool _releasingDrawerCallback;
@@ -125,7 +127,11 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             platformView.OnPresentedChanged -= OnFlyoutPresentedChanged;
-            platformView.DrawerSlide -= OnDrawerSlide;
+            if (platformView.IsAlive())
+            {
+                platformView.DrawerSlide -= OnDrawerSlide;
+                platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
+            }
 
             RemoveScrimDrawable();
 
@@ -143,9 +149,6 @@ namespace Microsoft.Maui.Controls.Handlers
             // Clean up pending fragment transaction
             _pendingFragment?.Dispose();
             _pendingFragment = null;
-
-            // Clean up ViewAttachedToWindow listener
-            platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
 
             // Clean up window insets and navigation root
             if (_navigationRoot is CoordinatorLayout cl)
@@ -220,6 +223,10 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             var fragmentManager = MauiContext!.GetFragmentManager();
+            if (fragmentManager.IsDestroyed(context))
+            {
+                return;
+            }
 
             _currentShellItemRenderer = CreateShellItemRenderer(newItem);
             _currentShellItemRenderer.ShellItem = newItem;
@@ -235,11 +242,22 @@ namespace Microsoft.Maui.Controls.Handlers
                 _shellItemHandler = adapter.GetHandler();
             }
 
-            // Preserve synchronous initialization unless we must wait for resume.
-            // OnFragmentResumed runs while FragmentManager is executing transactions,
-            // so the deferred path must enqueue the transaction instead.
             bool waitForResume = fragmentManager.IsStateSaved;
-            _pendingFragment = fragmentManager.RunOrWaitForResume(context, (fm) =>
+            if (waitForResume && context.GetActivity() is FragmentActivity activity &&
+                fragmentManager == activity.SupportFragmentManager)
+            {
+                // Shell may be the first fragment, so there is no fragment resume to wait for.
+                var lifecycle = activity.Lifecycle;
+                var observer = new InitialFragmentResumeObserver(lifecycle, fragmentManager, CommitFragment);
+                _pendingFragment = observer;
+                lifecycle.AddObserver(observer);
+            }
+            else
+            {
+                _pendingFragment = fragmentManager.RunOrWaitForResume(context, CommitFragment);
+            }
+
+            void CommitFragment(FragmentManager fm)
             {
                 var transaction = fm.BeginTransaction();
 
@@ -254,13 +272,14 @@ namespace Microsoft.Maui.Controls.Handlers
 
                 if (waitForResume)
                 {
+                    // A resume callback can run during FragmentManager dispatch.
                     transaction.Commit();
                 }
                 else
                 {
                     transaction.CommitNow();
                 }
-            });
+            }
         }
 
         void OnPlatformViewAttachedToWindow(object? sender, AView.ViewAttachedToWindowEventArgs e)
@@ -451,25 +470,20 @@ namespace Microsoft.Maui.Controls.Handlers
 
         public static void MapFlyoutBackdrop(ShellHandler handler, Shell shell)
         {
-            if (handler.MauiDrawerLayout is null)
-            {
-                return;
-            }
-
             handler._scrimBrush = shell.FlyoutBackdrop;
             handler.UpdateScrim(handler._scrimBrush);
         }
 
         void UpdateScrim(Brush backdrop)
         {
-            if (MauiDrawerLayout is null)
+            if (((IElementHandler)this).PlatformView is not MauiDrawerLayout drawer || !drawer.IsAlive())
             {
                 return;
             }
 
             if (_currentBehavior == FlyoutBehavior.Locked)
             {
-                MauiDrawerLayout.SetScrimColor(Colors.Transparent.ToPlatform());
+                drawer.SetScrimColor(Colors.Transparent.ToPlatform());
                 RemoveScrimDrawable();
                 return;
             }
@@ -483,12 +497,12 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     unchecked
                     {
-                        MauiDrawerLayout.SetScrimColor((int)DefaultScrimColor);
+                        drawer.SetScrimColor((int)DefaultScrimColor);
                     }
                 }
                 else
                 {
-                    MauiDrawerLayout.SetScrimColor(backdropColor.ToPlatform());
+                    drawer.SetScrimColor(backdropColor.ToPlatform());
                 }
             }
             else if (backdrop is not null && backdrop != Brush.Default && backdrop != Brush.Transparent)
@@ -496,7 +510,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 // Gradient or other non-solid brush: disable built-in scrim and use Foreground drawable.
                 // The Foreground draws on top of ALL children (including AppBarLayout/Toolbar),
                 // matching ShellFlyoutRenderer's DrawChild + Paint approach.
-                MauiDrawerLayout.SetScrimColor(Colors.Transparent.ToPlatform());
+                drawer.SetScrimColor(Colors.Transparent.ToPlatform());
                 SetScrimDrawable(backdrop);
             }
             else
@@ -505,7 +519,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 RemoveScrimDrawable();
                 unchecked
                 {
-                    MauiDrawerLayout.SetScrimColor((int)DefaultScrimColor);
+                    drawer.SetScrimColor((int)DefaultScrimColor);
                 }
             }
         }
@@ -734,6 +748,37 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         #endregion
+
+        sealed class InitialFragmentResumeObserver(
+            Lifecycle lifecycle, FragmentManager fragmentManager, Action<FragmentManager> onResume)
+            : Java.Lang.Object, ILifecycleEventObserver
+        {
+            Lifecycle? _lifecycle = lifecycle;
+
+            public void OnStateChanged(ILifecycleOwner source, Lifecycle.Event @event)
+            {
+                if (@event == Lifecycle.Event.OnDestroy || fragmentManager.IsDestroyed)
+                {
+                    Dispose();
+                }
+                else if (@event == Lifecycle.Event.OnResume && !fragmentManager.IsStateSaved)
+                {
+                    Dispose();
+                    onResume(fragmentManager);
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && _lifecycle is { } registeredLifecycle)
+                {
+                    _lifecycle = null;
+                    registeredLifecycle.RemoveObserver(this);
+                }
+
+                base.Dispose(disposing);
+            }
+        }
 
         /// <summary>
         /// Lightweight drawable that renders a Brush as a gradient scrim via Paint + shader.

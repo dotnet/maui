@@ -11,8 +11,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		where TItemsView : GroupableItemsView
 		where TViewController : GroupableItemsViewController<TItemsView>
 	{
-		internal override bool CanSkipVisibleItems => GetType() == typeof(GroupableItemsViewDelegator<TItemsView, TViewController>);
-
 		public GroupableItemsViewDelegator(ItemsViewLayout itemsViewLayout, TViewController itemsViewController)
 			: base(itemsViewLayout, itemsViewController)
 		{
