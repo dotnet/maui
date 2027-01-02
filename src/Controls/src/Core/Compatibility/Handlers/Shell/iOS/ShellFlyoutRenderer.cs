@@ -73,37 +73,58 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			Shell.PropertyChanged += OnShellPropertyChanged;
 
-			PanGestureRecognizer = new UIPanGestureRecognizer(HandlePanGesture);
-			PanGestureRecognizer.ShouldRecognizeSimultaneously += (a, b) =>
-			{
-				// This handles tapping outside the open flyout
-				if (a is UIPanGestureRecognizer pr && pr.State == UIGestureRecognizerState.Failed &&
-					b is UITapGestureRecognizer && b.State == UIGestureRecognizerState.Ended && IsOpen)
-				{
-					IsOpen = false;
-					LayoutSidebar(true);
-				}
-
-				return false;
-			};
-
-			PanGestureRecognizer.ShouldReceiveTouch += (sender, touch) =>
-			{
-				if (!context.AllowFlyoutGesture || _flyoutBehavior != FlyoutBehavior.Flyout)
-					return false;
-				var view = View;
-				CGPoint loc = touch.LocationInView(View);
-				if (touch.View is UISlider ||
-					touch.View is MPVolumeView ||
-					IsSwipeView(touch.View) ||
-					(loc.X > view.Frame.Width * 0.1 && !IsOpen))
-					return false;
-
-				return true;
-			};
+			PanGestureRecognizer = CreatePanGestureRecognizer(new WeakReference<ShellFlyoutRenderer>(this));
 
 			ShellController.AddAppearanceObserver(this, Shell);
 			IsOpen = Shell.FlyoutIsPresented;
+		}
+
+		// UIKit retains gesture recognizers and their targets, so their callbacks must not hold this renderer
+		// strongly: that cycle would keep the renderer, its Shell and its window alive after the window is closed.
+		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The recognizer callbacks only hold a weak reference to the renderer.")]
+		static UIPanGestureRecognizer CreatePanGestureRecognizer(WeakReference<ShellFlyoutRenderer> weakRenderer)
+		{
+			var recognizer = new UIPanGestureRecognizer(pan =>
+			{
+				if (weakRenderer.TryGetTarget(out var renderer))
+					renderer.HandlePanGesture(pan);
+			});
+
+			recognizer.ShouldRecognizeSimultaneously += (a, b) =>
+				weakRenderer.TryGetTarget(out var renderer) && renderer.ShouldRecognizeSimultaneously(a, b);
+
+			recognizer.ShouldReceiveTouch += (sender, touch) =>
+				weakRenderer.TryGetTarget(out var renderer) && renderer.ShouldReceiveTouch(touch);
+
+			return recognizer;
+		}
+
+		bool ShouldRecognizeSimultaneously(UIGestureRecognizer a, UIGestureRecognizer b)
+		{
+			// This handles tapping outside the open flyout
+			if (a is UIPanGestureRecognizer pr && pr.State == UIGestureRecognizerState.Failed &&
+				b is UITapGestureRecognizer && b.State == UIGestureRecognizerState.Ended && IsOpen)
+			{
+				IsOpen = false;
+				LayoutSidebar(true);
+			}
+
+			return false;
+		}
+
+		bool ShouldReceiveTouch(UITouch touch)
+		{
+			if (Context is null || !Context.AllowFlyoutGesture || _flyoutBehavior != FlyoutBehavior.Flyout)
+				return false;
+			var view = View;
+			CGPoint loc = touch.LocationInView(View);
+			if (touch.View is UISlider ||
+				touch.View is MPVolumeView ||
+				IsSwipeView(touch.View) ||
+				(loc.X > view.Frame.Width * 0.1 && !IsOpen))
+				return false;
+
+			return true;
 		}
 
 		bool IsSwipeView(UIView view)
@@ -146,6 +167,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		FlyoutBehavior _flyoutBehavior;
 		bool _gestureActive;
 		bool _isOpen;
+		bool _focusOverlayOpen;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The flyout animation is stopped and cleared when replaced, when completed, and in Dispose.")]
 		UIViewPropertyAnimator _flyoutAnimation;
 		Brush _backdropBrush;
@@ -425,10 +447,14 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			TapoffView.Layer.Opacity = 0;
 			View.InsertSubviewBelow(TapoffView, Flyout.ViewController.View);
 			UpdateTapoffViewBackgroundColor();
+			var weakRenderer = new WeakReference<ShellFlyoutRenderer>(this);
 			var recognizer = new UITapGestureRecognizer(t =>
 			{
-				IsOpen = false;
-				LayoutSidebar(true);
+				if (weakRenderer.TryGetTarget(out var renderer))
+				{
+					renderer.IsOpen = false;
+					renderer.LayoutSidebar(true);
+				}
 			});
 
 			TapoffView.AddGestureRecognizer(recognizer);
@@ -570,6 +596,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						_flyoutAnimation = null;
 
 						UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, null);
+						UpdateFlyoutFocus();
 					}
 				});
 
@@ -587,6 +614,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 
 				UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, null);
+				UpdateFlyoutFocus();
 			}
 
 			void UpdateTapoffView()
@@ -596,6 +624,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				else
 					RemoveTapoffView();
 			}
+		}
+
+		void UpdateFlyoutFocus()
+		{
+			// Track the overlay state (open with FlyoutBehavior.Flyout), not just IsOpen, so a Locked -> Flyout
+			// switch with the flyout still open hands focus to it. LayoutSidebar also runs on every layout pass,
+			// so only move focus when that state changes.
+			var overlayOpen = IsOpen && _flyoutBehavior == FlyoutBehavior.Flyout;
+			if (_focusOverlayOpen == overlayOpen)
+				return;
+
+			// Leaving the overlay because the flyout became Locked/Disabled is not a dismissal, so focus stays put.
+			if (_flyoutBehavior != FlyoutBehavior.Flyout || ShellFlyoutFocus.Update(Flyout, Detail, overlayOpen))
+				_focusOverlayOpen = overlayOpen;
 		}
 
 		void RemoveTapoffView()
