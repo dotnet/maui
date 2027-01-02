@@ -127,8 +127,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				var textField = _uiSearchBar.FindDescendantView<UITextField>();
 				UpdateSearchBarVerticalTextAlignment(textField);
-
-				// Refresh the displayed text without reassigning it and disturbing the selection.
+				RefreshQueryLayout(textField);
 				textField?.SetNeedsLayout();
 				textField?.SetNeedsDisplay();
 			}
@@ -350,6 +349,24 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			textField.VerticalAlignment = _searchHandler.VerticalTextAlignment.ToPlatformVertical();
+		}
+
+		void RefreshQueryLayout(UITextField textField)
+		{
+			if (textField is null || textField.MarkedTextRange is not null ||
+				textField.AttributedText is not { Length: > 0 } query)
+				return;
+
+			// Invalidating the field alone can leave UIKit's existing query layout cached.
+			var hasSelection = textField.SelectedTextRange is not null;
+			var cursorPosition = hasSelection ? textField.GetCursorPosition() : 0;
+			var selectionLength = hasSelection ? textField.GetSelectedTextLength() : 0;
+			using var refreshedQuery = new NSMutableAttributedString(query);
+			textField.AttributedText = refreshedQuery;
+			UpdateSearchBarHorizontalTextAlignment(textField);
+
+			if (hasSelection)
+				textField.SetTextRange(cursorPosition, selectionLength);
 		}
 
 		void UpdateKeyboard()

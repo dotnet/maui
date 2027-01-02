@@ -58,6 +58,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				searchHandler.VerticalTextAlignment = TextAlignment.Start;
 				Assert.Equal(UIControlContentVerticalAlignment.Top, textField.VerticalAlignment);
+				Assert.Equal(UITextAlignment.Center, textField.TextAlignment);
+				Assert.Equal("Test", searchHandler.Query);
+				Assert.Equal(searchHandler.Query, textField.Text);
 				(int X, int Y) top = default;
 				await AssertEventually(() =>
 				{
