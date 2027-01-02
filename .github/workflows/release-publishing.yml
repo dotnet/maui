@@ -95,13 +95,30 @@ jobs:
           path: ${{ runner.temp }}/nightly-mirror/
           if-no-files-found: error
 
+  # Azure federation only trusts the default-branch subject, so a cut (which runs
+  # under the new release ref) hands off to a main run instead of signing in itself.
+  dispatch-cut:
+    if: >-
+      github.repository == 'dotnet/maui' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      startsWith(github.event.ref, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Verify the cut from trusted main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release-publishing.yml --repo dotnet/maui --ref main
+
   prepare:
     if: >-
       github.repository == 'dotnet/maui' &&
       github.event_name != 'push' &&
       github.event_name != 'pull_request' &&
-      (github.event_name != 'create' ||
-       (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/'))) &&
+      github.event_name != 'create' &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == 'dotnet/maui'))
@@ -110,6 +127,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: write
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +142,56 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AZDO_TRIGGER_CLIENT_ID: ${{ secrets.AZDO_TRIGGER_CLIENT_ID }}
           AZDO_TRIGGER_TENANT_ID: ${{ secrets.AZDO_TRIGGER_TENANT_ID }}
-        run: ./eng/scripts/Sync-ReleasePublishing.ps1 -OutputDirectory '${{ runner.temp }}/release-publishing'
+        run: |
+          try {
+            ./eng/scripts/Sync-ReleasePublishing.ps1 -OutputDirectory '${{ runner.temp }}/release-publishing'
+          } catch {
+            $_.Exception.Message | Set-Content -LiteralPath '${{ runner.temp }}/release-publishing-error.txt' -Encoding utf8
+            throw
+          }
+
+      - name: Report the publication incident
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $marker = '<!-- maui-release-publishing-incident -->'
+          $open = @(gh api 'repos/dotnet/maui/issues?state=open&labels=area-infrastructure&creator=github-actions%5Bbot%5D&per_page=100' --paginate --slurp |
+            ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { ([string]$_.body).Contains($marker) })
+          if ($env:JOB_STATUS -ceq 'success') {
+            foreach ($issue in $open) {
+              gh issue comment $issue.number --repo dotnet/maui --body "Publication run $env:RUN_URL succeeded; closing."
+              gh issue close $issue.number --repo dotnet/maui
+            }
+            return
+          }
+          $errorPath = '${{ runner.temp }}/release-publishing-error.txt'
+          $message = if (Test-Path -LiteralPath $errorPath) { (Get-Content -LiteralPath $errorPath -Raw).Trim() } else { 'The job failed before the publication script reported an error; open the run log.' }
+          $body = @"
+          $marker
+          ### What went wrong
+
+          The signed release publication run failed: $env:RUN_URL
+
+          ``````text
+          $message
+          ``````
+
+          ### How to recover
+
+          1. Follow the cause and manual fallback in the error above. Do not substitute another commit or bypass the release rules.
+          2. When the blocker is fixed, use **Run workflow** on ``main`` in [Prepare signed release publication](https://github.com/dotnet/maui/actions/workflows/release-publishing.yml). A later successful run closes this issue.
+          "@
+          if ($open.Count) {
+            gh api "repos/dotnet/maui/issues/$($open[0].number)" --method PATCH -f "body=$body" --jq .html_url
+          } else {
+            gh api repos/dotnet/maui/issues --method POST -f 'title=[Release publishing] Signed release publication needs attention' `
+              -f "body=$body" -f 'labels[]=area-infrastructure' --jq .html_url
+          }
 
       - name: Preserve publication preparation evidence
         if: always()
