@@ -739,6 +739,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task FontImageFitsActualArrangeSizeAfterMeasuringBelowMinimum()
+		{
+			var button = new Button
+			{
+				ImageSource = new FontImageSource { Glyph = "M", Size = 40, FontAutoScalingEnabled = false },
+				MinimumWidthRequest = 44,
+				MinimumHeightRequest = 44,
+				Padding = 0,
+				BorderWidth = 0
+			};
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				Assert.NotNull(nativeButton.Configuration);
+				await AssertEventually(() => nativeButton.ImageForState(UIControlState.Normal) is not null);
+				var originalSize = nativeButton.ImageForState(UIControlState.Normal)!.Size;
+				var originalExtent = Math.Max(originalSize.Width, originalSize.Height);
+				Assert.True(originalExtent > 33, "The font image must be noticeably larger than the measure constraint.");
+
+				var container = handler.ContainerView;
+				Assert.NotNull(container);
+
+				AssertImageAfterArrange(44);
+				AssertImageAfterArrange(32);
+				AssertImageAfterArrange(44);
+
+				void AssertImageAfterArrange(int arrangeSize)
+				{
+					Assert.Equal(new Size(44, 44), button.Measure(32, 32));
+					button.Arrange(new Rect(0, 0, arrangeSize, arrangeSize));
+					container.LayoutIfNeeded();
+					nativeButton.LayoutIfNeeded();
+
+					Assert.Equal(new CGSize(arrangeSize, arrangeSize), nativeButton.Bounds.Size);
+					var displayedImage = nativeButton.ImageView?.Image;
+					Assert.NotNull(displayedImage);
+					var expectedExtent = Math.Min(originalExtent, arrangeSize);
+					var displayedExtent = Math.Max(displayedImage.Size.Width, displayedImage.Size.Height);
+					Assert.InRange(displayedExtent, expectedExtent - 0.5, expectedExtent + 0.5);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ButtonDoesNotDrawAnImageWhenArrangedAtZeroSize()
 		{
 			var button = new Button { Padding = 0 };
