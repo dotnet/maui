@@ -515,9 +515,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				var shellSection = (ShellSection)sender;
 				var renderer = RendererForShellContent(shellSection);
-				var index = ViewControllers.ToList().IndexOf(renderer.ViewController);
-				if (TabBar.Items is not null && index >= 0 && index < TabBar.Items.Length)
-					UpdateTabBarItemEnabled(TabBar.Items[index], shellSection.IsEnabled);
+
+				// Not TabBar.Items[index]: with more than five tabs the last item there is the system "More" tab.
+				if (renderer?.ViewController?.TabBarItem is UITabBarItem tabBarItem)
+				{
+					UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled);
+				}
 			}
 			else if (e.PropertyName == BaseShellItem.BadgeTextProperty.PropertyName ||
 					 e.PropertyName == BaseShellItem.BadgeColorProperty.PropertyName ||
