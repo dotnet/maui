@@ -53,12 +53,12 @@ $sourceNames = [ordered]@{
     fixes = [string] $state.fixBranch
     features = [string] $state.featureBranch
     candidate = "candidate/$band-sr$sr"
-    inflight = "inflight/$band-sr$($sr + 1)"
 }
+# Legacy name only; the release train is candidate-only and no longer requires or creates inflight lanes.
+$legacyInflight = "inflight/$band-sr$($sr + 1)"
 $targetNames = [ordered]@{
     staging = "automation/release/$band-sr$sr"
     candidate = if ($state.candidateNamingPolicy -ceq 'candidate') { "candidate/$band-sr$($sr + 1)" } else { $null }
-    inflight = "inflight/$band-sr$($sr + 2)"
 }
 
 $sourceRefs = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -93,14 +93,14 @@ if ($ResolveStateOnly) {
         fixBranch = $sourceNames.fixes
         featureBranch = $sourceNames.features
         candidateBranch = $sourceNames.candidate
-        inflightBranch = $sourceNames.inflight
+        inflightBranch = $legacyInflight
         stagingBranch = $targetNames.staging
         releaseBranch = "release/$band-sr$sr"
         nightlyMode = $state.nightlyMode
         nightlyBranch = switch -CaseSensitive ($state.nightlyMode) {
             'legacy' { 'inflight/current' }
             'candidate' { $sourceNames.candidate }
-            default { $sourceNames.inflight }
+            default { $legacyInflight }
         }
     } | ConvertTo-Json
     return
@@ -174,7 +174,7 @@ if ($state.candidateNamingPolicy -ceq 'unresolved') {
         'Candidate CI configuration, upcoming bug-template version, and package metadata matching the trusted SR.'
         'Separate human-reviewed servicing/stable PR against automation/release, merged with Create a merge commit before the manual release cut.'
         'Manual release cut at that exact reviewed servicing merge, with matching internal mirror before any signing; no second post-cut servicing PR.'
-        'Next inflight package metadata, CI branding, and clean integration with normalized fixes.'
+        'Next candidate package metadata, CI branding, and clean integration with normalized fixes.'
         'Candidate merge approval and ancestry on the fixes branch.'
         'Required CI results at the selected release commit.'
         'Signed-build and BAR identities for that commit.'

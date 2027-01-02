@@ -49,7 +49,6 @@ $repository = 'dotnet/maui'
 $scope = if ($SandboxPrefix) { $SandboxPrefix } else { 'production' }
 $base = if ($SandboxPrefix) { "$SandboxPrefix/main" } else { $state.fixBranch }
 $candidateHead = if ($SandboxPrefix) { "$SandboxPrefix/$($state.candidateBranch)" } else { $state.candidateBranch }
-$inflightHead = if ($SandboxPrefix) { "$SandboxPrefix/$($state.inflightBranch)" } else { $state.inflightBranch }
 $releaseBranch = "release/$($state.releaseBand)-sr$($state.currentSr)"
 $stagingBranch = "automation/release/$($state.releaseBand)-sr$($state.currentSr)"
 if ($SandboxPrefix) {
@@ -64,17 +63,10 @@ $routes = @(
         title = "[Release candidate] $($state.releaseBand) SR$($state.currentSr)"
         purpose = 'Current release integration. Merge only after normal release review and validation. Use Create a merge commit, not squash or rebase: next-lane preparation verifies the exact two-parent candidate integration.'
     }
-    [pscustomobject]@{
-        role = 'inflight'
-        head = $inflightHead
-        title = "[Next release preview] $($state.releaseBand) SR$($state.currentSr + 1)"
-        purpose = 'Visibility into the following release. Keep this PR in draft; do not merge it ahead of the current candidate.'
-    }
 )
 if ($SandboxPrefix) {
     $trialName = $SandboxPrefix.Split('/')[-1]
     $routes[0].title = "[Sandbox $trialName] Release candidate $($state.releaseBand) SR$($state.currentSr)"
-    $routes[1].title = "[Sandbox $trialName] Next release preview $($state.releaseBand) SR$($state.currentSr + 1)"
 }
 $templatePath = Join-Path $PSScriptRoot '../../.github/PULL_REQUEST_TEMPLATE.md'
 $template = Get-Content -LiteralPath $templatePath -Raw
@@ -134,18 +126,18 @@ foreach ($route in $routes) {
             status = if ($PlanOnly) { 'would-restore' } else { 'restored' }
         }
     }
-    $currentNode = if ($route.role -ceq 'candidate') { 'Candidate' } else { 'Inflight' }
     $graph = @(
         '```mermaid'
         'flowchart LR'
-        ('    Candidate["{0}"] -->|Release integration| Fixes["{1}"]' -f $candidateHead, $base)
-        ('    Inflight["{0}"] -.->|Next release preview only| Fixes' -f $inflightHead)
+        ('    Proposed["Fixes reviewed against {0}"] -->|Maintainer retargets and merges| Candidate["{1}"]' -f $base, $candidateHead)
+        ('    Candidate -->|Signed nightlies| Feed["{0}"]' -f $nightlyLabel)
+        ('    Candidate -->|Release integration, Create a merge commit| Fixes["{0}"]' -f $base)
         ('    Fixes -->|Pin approved source| Staging["{0}"]' -f $stagingBranch)
         '    Staging -->|Review servicing PR and Create a merge commit| Reviewed["Reviewed servicing merge on staging"]'
         ('    Reviewed -->|Maintainer manually cuts at exact merge| Release["{0}"]' -f $releaseBranch)
         ('    Fixes -->|Daily forward merge| Features["{0} (features)"]' -f $state.featureBranch)
-        ('    Inflight -->|Signed nightlies after cutover| Feed["{0}"]' -f $nightlyLabel)
-        "    style $currentNode stroke:#2563eb,stroke-width:3px"
+        '    Fixes -->|Reviewed normalization| Next["Next candidate + PR"]'
+        "    style Candidate stroke:#2563eb,stroke-width:3px"
         '```'
     ) -join "`n"
     $description = @(
@@ -161,11 +153,11 @@ foreach ($route in $routes) {
         ''
         $graph
         ''
-        '**Status:** draft tracking PR, not a release approval. Normal review and CI are required before integration. Versioned nightlies retain the legacy stream until the internal cutover is verified.'
+        '**Status:** draft tracking PR, not a release approval. Normal review and CI are required before integration. Nightlies build from this candidate; there is no separate inflight lane.'
         ''
         'The candidate retains CI settings and includes the upcoming version in both bug-template dropdowns. After its approved merge, automation pins automation/release and independently opens reviewed next-cycle CI normalization on net11. The publication workflow automatically opens a servicing/stable configuration PR against automation/release. Review it and merge using Create a merge commit, then manually create the real release branch at that exact reviewed servicing merge commit. No second post-cut servicing PR is opened.'
         ''
-        'After reviewed normalization, the same workflow prepares the next candidate/inflight branches, draft PR pair and canonical state PR without waiting for servicing review or a real release cut. Publication waits for the exact reviewed staging merge to be manually cut and verifies the receipt, human approvals, two-parent merge and exact internal mirror. Public package publishing remains explicitly approved.'
+        'After reviewed normalization, the same workflow prepares the next candidate branch, its draft candidate PR and the canonical state PR without waiting for servicing review or a real release cut. Publication waits for the exact reviewed staging merge to be manually cut and verifies the receipt, human approvals, two-parent merge and exact internal mirror. Public package publishing remains explicitly approved.'
     ) -join "`n"
     if ($SandboxPrefix) {
         $description += "`n`nSandbox experiment only. This PR must not target a production branch."
@@ -236,7 +228,7 @@ foreach ($route in $routes) {
 }
 
 $closed = @()
-if (!$PlanOnly -and @($results | Where-Object { $null -ne $_.number }).Count -eq 2) {
+if (!$PlanOnly -and @($results | Where-Object { $null -eq $_.number -and $_.status -cne 'waiting-for-changes' }).Count -eq 0) {
     $pages = @(Invoke-TrackingApi -Arguments @(
         "repos/$repository/pulls?state=open&per_page=100&base=$([Uri]::EscapeDataString($base))",
         '--paginate', '--slurp'

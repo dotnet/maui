@@ -1,6 +1,6 @@
 <!--
 Open .NET 11 fix PRs against net11 for review; target main for next-major features.
-After approval, a maintainer manually retargets the fix PR to the active inflight
+After approval, a maintainer manually retargets the fix PR to the active candidate
 branch and merges it directly there. Do not merge individual fixes into net11.
 Bots must not retarget or merge. Candidate integration into net11 and release/*
 changes are separate, explicitly coordinated release work.
@@ -17,7 +17,7 @@ changes are separate, explicitly coordinated release work.
 - [ ] I selected the applicable base branch using the [contribution guide](https://github.com/dotnet/maui/blob/main/.github/CONTRIBUTING.md#choose-your-pr-base-before-starting).
 
 For .NET 11 fixes, only a maintainer retargets the approved PR to the active
-inflight lane and merges it after CI validates that final base. Do not merge
+candidate lane and merges it after CI validates that final base. Do not merge
 individual fixes directly into `net11`; agents must not retarget or merge.
 
 ### Description of Change

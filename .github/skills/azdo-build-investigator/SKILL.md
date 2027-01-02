@@ -81,9 +81,8 @@ $roles = & ./eng/scripts/Get-ReleaseRolloverPlan.ps1 -ResolveStateOnly | Convert
 $nightlyRef = "refs/heads/$($roles.nightlyBranch)"
 ```
 
-In the configured .NET 11 train, fixes belong to literal `net11`, staged SR1
-content to `candidate/11.0.1xx-sr1`, and future SR2 content to
-`inflight/11.0.1xx-sr2`. `main` is the next-major feature branch, not the
+In the configured .NET 11 train, fixes are reviewed against literal `net11`; staged release
+content to `candidate/<band>-sr<currentSr>`; there are no inflight lanes. `main` is the next-major feature branch, not the
 servicing baseline. Historical `net11.0` is a different branch. `nightlyMode`
 `candidate` (checked in) selects `candidate/<band>-sr<currentSr>`; versioned mode
 selects inflight SR `N+1`; legacy keeps `inflight/current`. Both state-derived

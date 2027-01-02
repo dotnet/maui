@@ -456,7 +456,8 @@ function New-MauiReleaseNextLanePlan {
         [Parameter(Mandatory)][ValidateRange(1, 214748360)][int] $Sr,
         [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string] $Merge,
         [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string] $Candidate,
-        [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string] $Inflight,
+        # Only receipts prepared before the candidate-only workflow pin an inflight source.
+        [ValidatePattern('^[0-9a-f]{40}$')][string] $Inflight,
         [string] $SandboxPrefix
     )
 
@@ -484,13 +485,15 @@ function New-MauiReleaseNextLanePlan {
     if ((Get-MauiReleasedVersionContent -Content $candidateTemplate -Tag $tag) -cne $candidateTemplate) {
         throw 'The candidate must already list its upcoming version in both bug-template dropdowns.'
     }
-    $inflightContent = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $Inflight -Path 'eng/Versions.props'
-    $null = Get-MauiReleaseVersionContent -Content $inflightContent -ReleaseBand $ReleaseBand -Sr ($Sr + 1) -Role inflight `
-        -SandboxPrefix $SandboxPrefix
-    $inflightVersion = Get-MauiReleaseVersion -Content $inflightContent
-    if ($inflightVersion.stable -or $inflightVersion.label -cnotin @('ci.main', 'ci.inflight') -or
-        (!$inflightVersion.branchDerivedLabels -and $inflightVersion.labelCount -ne 2)) {
-        throw 'The following inflight must have correct next-cycle CI metadata before preparing new lanes.'
+    if ($Inflight) {
+        $inflightContent = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $Inflight -Path 'eng/Versions.props'
+        $null = Get-MauiReleaseVersionContent -Content $inflightContent -ReleaseBand $ReleaseBand -Sr ($Sr + 1) -Role inflight `
+            -SandboxPrefix $SandboxPrefix
+        $inflightVersion = Get-MauiReleaseVersion -Content $inflightContent
+        if ($inflightVersion.stable -or $inflightVersion.label -cnotin @('ci.main', 'ci.inflight') -or
+            (!$inflightVersion.branchDerivedLabels -and $inflightVersion.labelCount -ne 2)) {
+            throw 'The following inflight must have correct next-cycle CI metadata before preparing new lanes.'
+        }
     }
     $mergeContent = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $Merge -Path 'eng/Versions.props'
     $servicingContent = Get-MauiReleaseVersionContent -Content $mergeContent -ReleaseBand $ReleaseBand `
@@ -507,20 +510,30 @@ function New-MauiReleaseNextLanePlan {
     $normalized = New-MauiReleaseContentCommit -RepositoryPath $RepositoryPath -Parent $Merge `
         -Changes @{ 'eng/Versions.props' = $normalizedContent; '.github/ISSUE_TEMPLATE/bug-report.yml' = $normalizedTemplate } `
         -Message "Prepare normalized integration ancestry for $ReleaseBand SR$($Sr + 1)"
-    # The clean two-parent merge includes the approved candidate even if inflight
-    # has not caught up. Neither input branch is rewritten.
-    $integration = New-MauiReleaseLaneIntegrationCommit -RepositoryPath $RepositoryPath `
-        -Fixes $normalized.sha -Inflight $Inflight
+    # A candidate-only cycle starts from the reviewed normalization. A legacy receipt
+    # also retains its pinned inflight through a clean two-parent merge.
+    $nextParent = if ($Inflight) {
+        (New-MauiReleaseLaneIntegrationCommit -RepositoryPath $RepositoryPath -Fixes $normalized.sha -Inflight $Inflight).sha
+    } else { $normalized.sha }
     $nextContent = Get-MauiReleaseVersionContent -Content (
-        Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $integration.sha -Path 'eng/Versions.props') `
+        Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $nextParent -Path 'eng/Versions.props') `
         -ReleaseBand $ReleaseBand -Sr ($Sr + 1) -Role candidate -SandboxPrefix $SandboxPrefix
-    $nextCandidate = New-MauiReleaseContentCommit -RepositoryPath $RepositoryPath -Parent $integration.sha `
+    $nextCandidate = New-MauiReleaseContentCommit -RepositoryPath $RepositoryPath -Parent $nextParent `
         -Changes @{ 'eng/Versions.props' = $nextContent } -Message "Configure candidate $ReleaseBand SR$($Sr + 1)"
     $nextVersion = Get-MauiReleaseVersion -Content $nextContent
     $template = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $nextCandidate.sha -Path '.github/ISSUE_TEMPLATE/bug-report.yml'
     $nextTemplate = Get-MauiReleasedVersionContent -Content $template -Tag "$($nextVersion.major).0.$($nextVersion.patch)"
     $metadata = New-MauiReleaseContentCommit -RepositoryPath $RepositoryPath -Parent $nextCandidate.sha `
         -Changes @{ '.github/ISSUE_TEMPLATE/bug-report.yml' = $nextTemplate } -Message "List upcoming MAUI $($nextVersion.major).0.$($nextVersion.patch) in bug template"
+    if (!$Inflight) {
+        return [pscustomobject][ordered]@{
+            mergeSha = $Merge
+            candidateSha = $Candidate
+            normalizedSha = $normalized.sha
+            servicingSha = $servicing.sha
+            nextCandidateSha = $metadata.sha
+        }
+    }
     $futureContent = Get-MauiReleaseVersionContent -Content $nextContent -ReleaseBand $ReleaseBand `
         -Sr ($Sr + 2) -SourceSr ($Sr + 1) -Role inflight -SandboxPrefix $SandboxPrefix
     $futureVersion = Get-MauiReleaseVersion -Content $futureContent
@@ -559,7 +572,8 @@ function New-MauiReleaseLaneReceipt {
         GIT_COMMITTER_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com'
         GIT_AUTHOR_DATE = "$epoch +0000"; GIT_COMMITTER_DATE = "$epoch +0000"
     }
-    $arguments = @('-c', 'commit.gpgSign=false', 'commit-tree', $tree, '-p', $Record.plan.nextInflightSha)
+    $lead = if ('nextInflightSha' -in $Record.plan.PSObject.Properties.Name) { $Record.plan.nextInflightSha } else { $Record.plan.nextCandidateSha }
+    $arguments = @('-c', 'commit.gpgSign=false', 'commit-tree', $tree, '-p', $lead)
     if ('servicingSha' -in $Record.plan.PSObject.Properties.Name) {
         $arguments += @('-p', $Record.plan.servicingSha)
     }
