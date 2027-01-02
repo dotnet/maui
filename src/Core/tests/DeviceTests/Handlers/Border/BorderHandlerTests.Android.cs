@@ -7,19 +7,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class BorderHandlerTests
 	{
-		[Fact]
-		public Task DisconnectHandlerSkipsDisposedPlatformView()
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler(new BorderStub { Content = new LabelStub() });
-				handler.PlatformView.Dispose();
-				Assert.Equal(IntPtr.Zero, handler.PlatformView.Handle);
-
-				((IElementHandler)handler).DisconnectHandler();
-			});
-		}
-
 		[Theory(DisplayName = "Border render without Stroke")]
 		[InlineData(0xFFFF0000)]
 		[InlineData(0xFF00FF00)]
@@ -62,6 +49,50 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			await ValidateHasColor(border, expected, () => border.Background = new SolidPaintStub(expected), nameof(border.Background));
+		}
+
+		[Fact(DisplayName = "DisconnectHandler Removes Children When Platform View Is Not Disposed")]
+		public async Task DisconnectHandlerRemovesChildrenWhenPlatformViewIsNotDisposed()
+		{
+			var border = new BorderStub
+			{
+				PresentedContent = new SliderStub()
+			};
+
+			var handler = await CreateHandlerAsync(border);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformView = handler.PlatformView;
+				Assert.NotEqual(IntPtr.Zero, platformView.Handle);
+				Assert.Equal(1, platformView.ChildCount);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.Equal(0, platformView.ChildCount);
+			});
+		}
+
+		[Fact(DisplayName = "DisconnectHandler Does Not Throw When Platform View Is Disposed")]
+		public async Task DisconnectHandlerDoesNotThrowWhenPlatformViewIsDisposed()
+		{
+			var border = new BorderStub
+			{
+				Content = new LabelStub { Text = "Content" }
+			};
+
+			var handler = await CreateHandlerAsync(border);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformView = handler.PlatformView;
+				platformView.Dispose();
+				Assert.Equal(IntPtr.Zero, platformView.Handle);
+
+				var exception = Record.Exception(() => ((IElementHandler)handler).DisconnectHandler());
+
+				Assert.Null(exception);
+			});
 		}
 
 		ContentViewGroup GetNativeBorder(BorderHandler borderHandler) =>

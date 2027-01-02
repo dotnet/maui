@@ -60,6 +60,26 @@ public partial class BlazorWebViewTests
 	}
 
 	[Fact]
+	public Task MjsStaticAssetCanBeImported_Issue40493() => RunBlazorStartupTest(async platformWebView =>
+	{
+		// Use a unique URL so a response cached by a previous device test run cannot hide the MIME regression.
+		var nonce = Guid.NewGuid().ToString("N");
+
+		var result = await WebViewHelpers.ExecuteAsyncScriptAndWaitForResult<string>(platformWebView,
+			$$"""
+			const url = '/issue40493.mjs?nonce={{nonce}}';
+			try {
+				const module = await import(url);
+				return module.message;
+			} catch (error) {
+				return 'Module import failed: ' + error.message;
+			}
+			""");
+
+		Assert.Equal("Module imported successfully", result);
+	});
+
+	[Fact]
 	public async Task StaticContentCacheControlProviderAllowsRepeatedRequestToUseWebViewCache()
 	{
 		var nonce = Guid.NewGuid().ToString("N");
@@ -616,11 +636,6 @@ public partial class BlazorWebViewTests
 			FileOpened = fileOpened,
 		};
 
-#if WINDOWS
-		var initialized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		blazorWebView.BlazorWebViewInitialized += (_, _) => initialized.TrySetResult();
-#endif
-
 		blazorWebView.RootComponents.Add(new RootComponent
 		{
 			ComponentType = typeof(NoOpComponent),
@@ -634,12 +649,7 @@ public partial class BlazorWebViewTests
 			var blazorWebViewHandler = handler as BlazorWebViewHandler;
 			var platformWebView = blazorWebViewHandler.PlatformView;
 
-#if WINDOWS
-			// Wait for the handler's initialization rather than calling EnsureCoreWebView2Async while it is starting.
-			await initialized.Task.WaitAsync(TimeSpan.FromSeconds(30));
-#else
 			await WebViewHelpers.WaitForWebViewReady(platformWebView);
-#endif
 			await WebViewHelpers.WaitForControlDiv(platformWebView, controlValueToWaitFor: "Static");
 
 			cacheControl = await WebViewHelpers.ExecuteAsyncScriptAndWaitForResult<string>(platformWebView,

@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _emptyViewDisplayed;
 		double _previousHorizontalOffset;
 		double _previousVerticalOffset;
+		int _resetScrollVersion;
 		protected ListViewBase ListViewBase => PlatformView;
 		protected TItemsView ItemsView => VirtualView;
 		protected TItemsView Element => VirtualView;
@@ -57,13 +58,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void DisconnectHandler(ListViewBase platformView)
 		{
 			VirtualView.ScrollToRequested -= ScrollToRequested;
-			CleanUpCollectionViewSource(platformView);
+			CleanUpCollectionViewSource(platformView, disconnecting: true);
 			_formsEmptyView?.Handler?.DisconnectHandler();
 			base.DisconnectHandler(platformView);
 		}
 
 		public static void MapItemsSource(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
+			if (itemsView is CollectionView && handler.PlatformView is { } platformView)
+			{
+				ItemContentControl.ClearEstimatedItemSize(platformView);
+			}
+
 			handler.UpdateItemsSource();
 		}
 
@@ -79,6 +85,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapItemTemplate(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
+			if (itemsView is CollectionView && handler.PlatformView is { } platformView)
+			{
+				ItemContentControl.ClearEstimatedItemSize(platformView);
+			}
+
 			handler.UpdateItemTemplate();
 		}
 
@@ -171,13 +182,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
+				if (isReset)
+				{
+					var version = _resetScrollVersion;
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+					{
+						if (version == _resetScrollVersion)
+							ScrollIntoViewIfNeeded();
+					});
+				}
+				else
+				{
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
+				}
 			}
 			else
 			{
 				ScrollIntoViewIfNeeded();
 			}
 		}
+
+		private protected void CancelPendingResetScroll() => _resetScrollVersion++;
 
 		void ScrollIntoViewIfNeeded()
 		{
@@ -214,10 +239,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual void CleanUpCollectionViewSource()
 		{
-			CleanUpCollectionViewSource(ListViewBase);
+			CleanUpCollectionViewSource(ListViewBase, disconnecting: false);
 		}
 
-		private void CleanUpCollectionViewSource(ListViewBase platformView)
+		private void CleanUpCollectionViewSource(ListViewBase platformView, bool disconnecting)
 		{
 			if (CollectionViewSource is not null)
 			{
@@ -235,15 +260,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				CollectionViewSource = null;
 			}
 
-			// Remove all children inside the ItemsSource
+			// Header and footer templates belong to the ListViewBase, not to the ItemsSource.
 			if (VirtualView is not null)
 			{
 				foreach (var item in platformView.GetChildren<ItemContentControl>())
 				{
+					if (!disconnecting && item.IsHeaderOrFooter)
+					{
+						continue;
+					}
+
 					var element = item.GetVisualElement();
 
 					if (element is not null)
 					{
+						item.ReleaseContent();
 						element.DisconnectHandlers();
 						VirtualView.RemoveLogicalChild(element);
 					}
@@ -259,6 +290,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (ListViewBase is FormsGridView formsGridView)
+			{
+				formsGridView.OnItemsChanged(sender, e);
+			}
+
 			UpdateEmptyViewVisibility();
 		}
 
@@ -391,6 +427,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
+				if (_formsEmptyView is not null)
+				{
+					RemoveEmptyView();
+					_formsEmptyView.Handler?.DisconnectHandler();
+					_formsEmptyView = null;
+				}
+
 				_emptyView = new TextBlock
 				{
 					HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
@@ -416,13 +459,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			FindScrollViewer(ListViewBase);
 
-			_defaultHorizontalScrollVisibility = null;
-			_defaultVerticalScrollVisibility = null;
+			ResetDefaultScrollBarVisibility();
 
 			UpdateItemTemplate();
 			UpdateItemsSource();
 			UpdateScrollBarVisibility();
 			UpdateEmptyView();
+		}
+
+		private protected void ResetDefaultScrollBarVisibility()
+		{
+			_defaultHorizontalScrollVisibility = null;
+			_defaultVerticalScrollVisibility = null;
+		}
+
+		// Updates only the cached defaults; the control keeps the values the mapper applied last.
+		private protected void SetDefaultScrollBarVisibility(WASDKScrollBarVisibility horizontal, WASDKScrollBarVisibility vertical)
+		{
+			_defaultHorizontalScrollVisibility = horizontal;
+			_defaultVerticalScrollVisibility = vertical;
+		}
+
+		private protected void ReleaseScrollViewer()
+		{
+			if (_scrollViewer is not null)
+			{
+				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewer = null;
+			}
+
+			// The replacement control's ScrollViewer starts at the origin; don't report deltas relative to the old one.
+			_previousHorizontalOffset = 0;
+			_previousVerticalOffset = 0;
 		}
 
 		void RemoveEmptyView()
@@ -538,29 +606,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void HandleScroll(ScrollViewer scrollViewer)
 		{
-			var horizontalOffset = scrollViewer.HorizontalOffset;
-			var verticalOffset = scrollViewer.VerticalOffset;
-			var horizontalDelta = horizontalOffset - _previousHorizontalOffset;
-			var verticalDelta = verticalOffset - _previousVerticalOffset;
-
-			// Keep tracking the offsets so the deltas of the first Scrolled event after subscribing are correct.
-			_previousHorizontalOffset = horizontalOffset;
-			_previousVerticalOffset = verticalOffset;
-
-			// Finding the visible items walks the visual tree, so skip it while nothing uses them. App subclasses
-			// can override ComputeVisibleIndexes, so keep calling it for them.
-			if (!Element.NeedsVisibleItemsOnScroll && FrameworkHandlerTypes.IsDeclaredInControls(this))
-			{
-				return;
-			}
-
 			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
 			{
-				HorizontalOffset = horizontalOffset,
-				HorizontalDelta = horizontalDelta,
-				VerticalOffset = verticalOffset,
-				VerticalDelta = verticalDelta,
+				HorizontalOffset = scrollViewer.HorizontalOffset,
+				HorizontalDelta = scrollViewer.HorizontalOffset - _previousHorizontalOffset,
+				VerticalOffset = scrollViewer.VerticalOffset,
+				VerticalDelta = scrollViewer.VerticalOffset - _previousVerticalOffset,
 			};
+
+			_previousHorizontalOffset = scrollViewer.HorizontalOffset;
+			_previousVerticalOffset = scrollViewer.VerticalOffset;
 
 			var layoutOrientaton = ItemsLayoutOrientation.Vertical;
 			bool advancing = true;
@@ -616,24 +671,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				firstVisibleItemIndex = itemsWrapGrid.FirstVisibleIndex;
 				lastVisibleItemIndex = itemsWrapGrid.LastVisibleIndex;
 			}
-			else if (_scrollViewer != null)
+			else
 			{
-				var visible = (Handler: this, Orientation: itemsLayoutOrientation, Count: 0, First: -1, Last: -1);
-				ListViewBase.VisitChildren<ListViewItemPresenter, (ItemsViewHandler<TItemsView> Handler, ItemsLayoutOrientation Orientation, int Count, int First, int Last)>(
-					ref visible, static (presenter, ref state) =>
-					{
-						if (state.Handler.IsElementVisibleInContainer(presenter, state.Handler._scrollViewer, state.Orientation))
-						{
-							if (state.First == -1)
-								state.First = state.Count;
+				var presenters = ListViewBase.GetChildren<ListViewItemPresenter>();
 
-							state.Last = state.Count;
+				if (presenters != null && _scrollViewer != null)
+				{
+					int count = 0;
+					foreach (ListViewItemPresenter presenter in presenters)
+					{
+						if (IsElementVisibleInContainer(presenter, _scrollViewer, itemsLayoutOrientation))
+						{
+							if (firstVisibleItemIndex == -1)
+								firstVisibleItemIndex = count;
+
+							lastVisibleItemIndex = count;
 						}
 
-						state.Count++;
-					});
-				firstVisibleItemIndex = visible.First;
-				lastVisibleItemIndex = visible.Last;
+						count++;
+					}
+				}
 			}
 
 			double center = (lastVisibleItemIndex + firstVisibleItemIndex) / 2.0;

@@ -2,4 +2,33 @@
     x:Class="Microsoft.Maui.DeviceTests.WinUI.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:maui="using:Microsoft.Maui" />
+    xmlns:maui="using:Microsoft.Maui">
+    <Application.Resources>
+        <ControlTemplate x:Key="EmptyViewMarginListTemplate" TargetType="ListView">
+            <Grid>
+                <ContentControl x:Name="EmptyViewContentControl"
+                                Margin="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                <ScrollViewer x:Name="ScrollViewer"
+                              HorizontalScrollMode="{TemplateBinding ScrollViewer.HorizontalScrollMode}"
+                              VerticalScrollMode="{TemplateBinding ScrollViewer.VerticalScrollMode}">
+                    <ItemsPresenter Header="{TemplateBinding Header}" HeaderTemplate="{TemplateBinding HeaderTemplate}"
+                                    Footer="{TemplateBinding Footer}" FooterTemplate="{TemplateBinding FooterTemplate}"/>
+                </ScrollViewer>
+            </Grid>
+        </ControlTemplate>
+        <ControlTemplate x:Key="EmptyViewMarginGridTemplate" TargetType="GridView">
+            <Grid>
+                <ContentControl x:Name="EmptyViewContentControl"
+                                Margin="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                <ScrollViewer x:Name="ScrollViewer"
+                              HorizontalScrollMode="{TemplateBinding ScrollViewer.HorizontalScrollMode}"
+                              VerticalScrollMode="{TemplateBinding ScrollViewer.VerticalScrollMode}">
+                    <ItemsPresenter Header="{TemplateBinding Header}" HeaderTemplate="{TemplateBinding HeaderTemplate}"
+                                    Footer="{TemplateBinding Footer}" FooterTemplate="{TemplateBinding FooterTemplate}"/>
+                </ScrollViewer>
+            </Grid>
+        </ControlTemplate>
+    </Application.Resources>
+</maui:MauiWinUIApplication>

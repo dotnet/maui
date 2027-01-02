@@ -22,19 +22,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Toolbar)]
 	public partial class ToolbarTests : ControlsHandlerTestBase
 	{
-		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
-		{
-			var commands = GetPlatformToolbar(handler)?.CommandBar?.SecondaryCommands;
-			return split
-				? commands is [AppBarButton first, AppBarSeparator, AppBarButton second] &&
-					first.Label == firstTitle && second.Label == secondTitle
-				: commands is [AppBarButton firstAction, AppBarButton secondAction] &&
-					firstAction.Label == firstTitle && secondAction.Label == secondTitle;
-		}
-
-		object[] GetNativeOverflowIdentity(IElementHandler handler) =>
-			GetPlatformToolbar(handler).CommandBar.SecondaryCommands.Cast<object>().ToArray();
-
 		const string TestPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC";
 
 		[Theory]
@@ -119,6 +106,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Replaced ToolbarItem Commands Do Not Leak")]
+		public async Task ReplacedToolbarItemCommandsDoNotLeak()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			var replacedCommands = new List<WeakReference>();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				var commandBar = CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar;
+
+				for (int i = 0; i < 3; i++)
+				{
+					replacedCommands.Add(new WeakReference(((AppBarButton)commandBar.PrimaryCommands[0]).Command));
+					toolbar.ToolbarItems = new[] { item };
+				}
+			});
+
+			// The long-lived ToolbarItem must not keep the commands of rebuilt toolbar buttons alive
+			await AssertionExtensions.WaitForGC(replacedCommands.ToArray());
+			GC.KeepAlive(item);
+		}
+
+		[Fact(DisplayName = "ToolbarItem IsEnabled Updates Button After GC")]
+		public async Task ToolbarItemIsEnabledUpdatesButtonAfterGC()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			AppBarButton button = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				button = (AppBarButton)CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar.PrimaryCommands[0];
+				Assert.True(button.IsEnabled);
+			});
+
+			for (int i = 0; i < 3; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				item.IsEnabled = false;
+				Assert.False(button.IsEnabled);
+				item.IsEnabled = true;
+				Assert.True(button.IsEnabled);
+			});
+		}
+
 		sealed class WindowsTitleIconService : IImageSourceService<IFontImageSource>
 		{
 			public Task<IImageSourceServiceResult<UI.Xaml.Media.ImageSource>> Result { get; set; }
@@ -130,6 +170,81 @@ namespace Microsoft.Maui.DeviceTests
 				LoadCount++;
 				return Result;
 			}
+		}
+
+		[Fact]
+		public async Task TextOnlyToolbarBadgeUsesNativeLabel()
+		{
+			SetupBuilder();
+
+			var item = new ToolbarItem { Text = "Notes", BadgeText = "3" };
+			var navPage = new NavigationPage(new ContentPage { ToolbarItems = { item } });
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+			{
+				var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var initialButton = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+
+				Assert.Equal("Notes", initialButton.Label);
+				Assert.Null(initialButton.Content);
+
+				// The toolbar can rebuild its AppBarButtons while the page settles, so poll the current button.
+				var button = await WaitForTextOnlyToolbarBadge(commandBar, initialButton, 3);
+				Assert.Equal("Notes", button.Label);
+				Assert.Null(button.Content);
+
+				item.BadgeText = null;
+				await AssertionExtensions.AssertEventually(() => button.GetFirstDescendant<InfoBadge>() is null);
+
+				var unloaded = button.OnUnloadedAsync();
+				commandBar.PrimaryCommands.RemoveAt(0);
+				await unloaded;
+
+				var loaded = button.OnLoadedAsync();
+				commandBar.PrimaryCommands.Insert(0, button);
+				await loaded;
+
+				Assert.Null(button.GetFirstDescendant<InfoBadge>());
+				Assert.Equal("Notes", button.Label);
+
+				item.BadgeText = "7";
+				await AssertionExtensions.AssertEventually(() =>
+					button.GetFirstDescendant<InfoBadge>() is { Value: 7, ActualWidth: > 0 });
+			});
+		}
+
+		static async Task<AppBarButton> WaitForTextOnlyToolbarBadge(CommandBar commandBar, AppBarButton initialButton, int expectedValue)
+		{
+			static bool HasBadge(AppBarButton button, int value) =>
+				button.IsLoaded && button.GetFirstDescendant<InfoBadge>() is { ActualWidth: > 0 } badge && badge.Value == value;
+
+			try
+			{
+				await AssertionExtensions.AssertEventually(() =>
+					commandBar.PrimaryCommands.Count > 0 &&
+					commandBar.PrimaryCommands[0] is AppBarButton current &&
+					HasBadge(current, expectedValue));
+			}
+			catch (Exception ex)
+			{
+				static string Describe(AppBarButton button)
+				{
+					var badge = button.GetFirstDescendant<InfoBadge>();
+					return $"IsLoaded={button.IsLoaded}, Label={button.Label}, " +
+						$"Badge={(badge is null ? "none" : $"Value={badge.Value}, Visibility={badge.Visibility}, ActualWidth={badge.ActualWidth}, Parent={badge.Parent?.GetType().Name}")}";
+				}
+
+				var current = commandBar.PrimaryCommands.Count > 0 ? commandBar.PrimaryCommands[0] as AppBarButton : null;
+				throw new XunitException(
+					$"Text-only toolbar badge {expectedValue} was not shown. " +
+					$"PrimaryCommands={commandBar.PrimaryCommands.Count}, CommandBarLoaded={commandBar.IsLoaded}, " +
+					$"InitialButtonIsCurrent={ReferenceEquals(initialButton, current)}; " +
+					$"initial: {Describe(initialButton)}; " +
+					$"current: {(current is null ? "none" : Describe(current))}. {ex.Message}");
+			}
+
+			return (AppBarButton)commandBar.PrimaryCommands[0];
 		}
 
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]
