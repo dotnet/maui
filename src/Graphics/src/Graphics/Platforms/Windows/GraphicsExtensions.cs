@@ -226,7 +226,7 @@ namespace Microsoft.Maui.Graphics.Platform
 							 absRotation >= 180 ? CanvasArcSize.Large : CanvasArcSize.Small
 							);
 					}
-					else if (type == PathOperation.Close)
+					else if (type == PathOperation.Close && figureOpen)
 					{
 						builder.EndFigure(CanvasFigureLoop.Closed);
 						figureOpen = false;

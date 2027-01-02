@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -803,70 +805,128 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(weakContext.IsAlive);
 		}
 
-		class SynchronizingViewModel
+		[Fact]
+		public void CollectionSynchronizationInvokesInstanceCallbackAfterCollectionOfUnreferencedObjects()
 		{
-			public readonly object Lock = new object();
+			var collection = new ObservableCollection<int> { 42 };
+			bool synchronized = false;
+			Register(collection, () => synchronized = true);
 
-			public void Synchronize(System.Collections.IEnumerable collection, object context, Action access, bool writeAccess)
+			try
 			{
-				lock (context)
-					access();
+				GC.Collect();
+
+				var list = new ListProxy(collection);
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+				Assert.True(synchronized);
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(collection);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static void Register(ObservableCollection<int> collection, Action onAccess)
+			{
+				var target = new TrackingSynchronizationTarget(onAccess);
+				BindingBase.EnableCollectionSynchronization(collection, target, target.Synchronize);
 			}
 		}
 
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference RegisterTransientViewModel(System.Collections.IEnumerable collection, bool viewModelIsContext)
+		sealed class TrackingSynchronizationTarget(Action onAccess)
 		{
-			var viewModel = new SynchronizingViewModel();
-			BindingBase.EnableCollectionSynchronization(collection, viewModelIsContext ? viewModel : viewModel.Lock, viewModel.Synchronize);
-			return new WeakReference(viewModel);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		// https://github.com/dotnet/maui/issues/41962
-		public async Task InstanceCallbackDoesNotRootViewModelOwningTheContext(bool viewModelIsContext)
-		{
-			var collection = new System.Collections.ObjectModel.ObservableCollection<string> { "foo" };
-
-			var weakViewModel = RegisterTransientViewModel(collection, viewModelIsContext);
-			Assert.True(BindingBase.TryGetSynchronizedCollection(collection, out _));
-
-			Assert.False(await weakViewModel.WaitForCollect());
-
-			GC.KeepAlive(collection);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static void RegisterClosure(System.Collections.IEnumerable collection, object context, StrongBox<int> invocations)
-		{
-			BindingBase.EnableCollectionSynchronization(collection, context, (c, ctx, access, write) =>
+			public void Synchronize(IEnumerable collection, object context, Action accessMethod, bool writeAccess)
 			{
-				invocations.Value++;
-				access();
-			});
+				Assert.Same(this, context);
+				lock (collection)
+				{
+					onAccess();
+					accessMethod();
+				}
+			}
 		}
 
 		[Fact]
-		public async Task ClosureCallbackIsKeptAliveWhileCollectionAndContextAreAlive()
+		public void CollectionSynchronizationWithStaticCallbackDoesNotRetainContext()
 		{
-			var collection = new System.Collections.ObjectModel.ObservableCollection<string> { "foo" };
-			var context = new object();
-			var invocations = new StrongBox<int>();
+			var collection = new ObservableCollection<int> { 42 };
+			var contextReference = Register(collection);
 
-			RegisterClosure(collection, context, invocations);
+			try
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
 
-			await TestHelpers.Collect();
+				Assert.False(contextReference.IsAlive);
 
-			Assert.True(BindingBase.TryGetSynchronizedCollection(collection, out var sync));
-			var accessed = false;
-			sync.Callback(collection, sync.Context, () => accessed = true, false);
-			Assert.True(accessed);
-			Assert.Equal(1, invocations.Value);
+				var list = new ListProxy(collection);
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(collection);
+			}
 
-			GC.KeepAlive(collection);
-			GC.KeepAlive(context);
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference Register(ObservableCollection<int> collection)
+			{
+				var context = new object();
+				BindingBase.EnableCollectionSynchronization(collection, context, static (items, _, access, _) =>
+				{
+					lock (items)
+					{
+						access();
+					}
+				});
+				return new WeakReference(context);
+			}
+		}
+
+		[Fact]
+		public void CollectionSynchronizationInvokesFallbackAfterWeakContextIsCollected()
+		{
+			var collection = new ObservableCollection<int> { 42 };
+			var list = new ListProxy(collection);
+			var fallbackCalls = 0;
+
+			try
+			{
+				var contextReference = RegisterAndRead(collection, list, (items, context, access, _) =>
+				{
+					Assert.Null(context);
+					lock (items)
+					{
+						fallbackCalls++;
+						access();
+					}
+				});
+				Assert.Equal(0, fallbackCalls);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.False(contextReference.IsAlive);
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+				Assert.Equal(1, fallbackCalls);
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(collection);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference RegisterAndRead(ObservableCollection<int> collection, ListProxy list, CollectionSynchronizationCallback fallback)
+			{
+				var primaryCalls = 0;
+				var target = new TrackingSynchronizationTarget(() => primaryCalls++);
+				BindingBase.EnableCollectionSynchronization(collection, target, target.Synchronize, fallback);
+
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+				Assert.Equal(1, primaryCalls);
+				return new WeakReference(target);
+			}
 		}
 
 		[Fact]
