@@ -135,9 +135,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			pushedPage.Appearing += (sender, _)
 				=> pageAppearing = (ContentPage)sender;
 
-			NavigationPage nav = new TestNavigationPage(useMaui, initialPage);
+			TestNavigationPage nav = new TestNavigationPage(useMaui, initialPage);
 			_ = new TestWindow(nav);
 			nav.SendAppearing();
+			await nav.NavigatingTask;
 
 			await nav.PushAsync(pushedPage);
 
@@ -202,7 +203,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var nav = new TestNavigationPage(useMaui, initialPage);
 			_ = new TestWindow(nav);
-			await nav.NavigatingTask;
 
 			await nav.PushAsync(pushedPage);
 			Assert.Equal(1, initialPage.AppearingCount);
@@ -231,7 +231,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var nav = new TestNavigationPage(useMaui, initialPage);
 			_ = new Window(nav);
 			nav.SendAppearing();
-			await nav.NavigatingTask;
 
 			var pageToRemove = new ContentPage();
 			await nav.PushAsync(pageToRemove);

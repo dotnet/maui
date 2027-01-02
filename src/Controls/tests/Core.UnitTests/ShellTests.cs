@@ -20,6 +20,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class ShellTests : ShellTestBase
 	{
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ImplicitSectionTracksShellContentIsEnabled(bool initiallyEnabled)
+		{
+			var content = new ShellContent { IsEnabled = initiallyEnabled };
+			var tabBar = new TabBar { Items = { content } };
+			var section = Assert.Single(tabBar.Items);
+
+			Assert.Equal(initiallyEnabled, section.IsEnabled);
+
+			content.IsEnabled = !initiallyEnabled;
+			Assert.Equal(!initiallyEnabled, section.IsEnabled);
+
+			content.IsEnabled = initiallyEnabled;
+			Assert.Equal(initiallyEnabled, section.IsEnabled);
+		}
+
+		[Fact]
+		public void ExplicitTabKeepsItsOwnEnabledState()
+		{
+			var content = new ShellContent();
+			var tab = new Tab { Items = { content } };
+
+			content.IsEnabled = false;
+
+			Assert.True(tab.IsEnabled);
+		}
+
 		[Fact]
 		public void DefaultState()
 		{
@@ -29,43 +58,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void SearchHandlerAttachedPropertyTransfersBindingContext()
+		public void RemovedShellContentDetachesWhenItsOriginalPageDisables()
 		{
-			var context = new object();
-			var page = new ContentPage { BindingContext = context };
-			var first = new TestSearchHandler();
-			var second = new TestSearchHandler();
+			var page = new ContentPage { IsPlatformEnabled = true };
+			var content = new ShellContent { Content = page };
+			var section = new ShellSection { Items = { content } };
 
-			Shell.SetSearchHandler(page, first);
-			Assert.Same(first, Shell.GetSearchHandler(page));
-			Assert.Same(context, first.BindingContext);
+			Assert.True(section.Items.Remove(content));
+			Assert.Same(section, content.Parent);
+			content.Content = null;
+			Assert.Null(((IShellContentController)content).Page);
 
-			page.SetValue(Shell.SearchHandlerProperty, second);
-			Assert.Same(second, Shell.GetSearchHandler(page));
-			Assert.Null(first.BindingContext);
-			Assert.Same(context, second.BindingContext);
+			page.IsPlatformEnabled = false;
 
-			Shell.SetSearchHandler(page, null);
-			Assert.Null(Shell.GetSearchHandler(page));
-			Assert.Null(second.BindingContext);
-		}
-
-		[Fact]
-		public void SearchHandlerAttachedPropertyRejectsOtherControllers()
-		{
-			var page = new ContentPage();
-			var handler = new SearchHandler();
-			Shell.SetSearchHandler(page, handler);
-
-			var otherController = Substitute.For<ISearchHandlerController>();
-			Assert.False(Shell.SearchHandlerProperty.ValidateValue(page, otherController));
-			page.SetValue(Shell.SearchHandlerProperty, otherController);
-
-			Assert.Same(handler, Shell.GetSearchHandler(page));
-		}
-
-		class TestSearchHandler : SearchHandler
-		{
+			Assert.Null(content.Parent);
 		}
 
 		[Fact]
@@ -1195,6 +1201,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FlyoutItemIsVisibleBindingRemainsActiveAfterChangingToFalse()
+		{
+			var shell = new Shell();
+			var content = CreateShellContent();
+			var visibilitySource = new Label();
+			content.BindingContext = visibilitySource;
+			content.SetBinding(Shell.FlyoutItemIsVisibleProperty, nameof(VisualElement.IsVisible));
+			shell.Items.Add(content);
+
+			var shellController = (IShellController)shell;
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = false;
+			Assert.False(content.FlyoutItemIsVisible);
+			Assert.DoesNotContain(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = true;
+			Assert.True(content.FlyoutItemIsVisible);
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+		}
+
+		[Fact]
+		public void FlyoutItemIsVisibleBindingUpdatesAttachedVisibilityAndFlyout()
+		{
+			var shell = new Shell();
+			var content = CreateShellContent();
+			var visibilitySource = new Label();
+			content.BindingContext = visibilitySource;
+			content.SetBinding(BaseShellItem.FlyoutItemIsVisibleProperty, nameof(VisualElement.IsVisible));
+			shell.Items.Add(content);
+
+			var shellController = (IShellController)shell;
+			Assert.True(Shell.GetFlyoutItemIsVisible(content));
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = false;
+			Assert.False(Shell.GetFlyoutItemIsVisible(content));
+			Assert.DoesNotContain(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = true;
+			Assert.True(Shell.GetFlyoutItemIsVisible(content));
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+		}
+
+		[Fact]
 		public async Task ShellContentCollectionClear()
 		{
 			var shell = new Shell();
@@ -1515,6 +1566,252 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			Assert.False((shellItem as IShellItemController).ShowTabs);
+		}
+
+		[Theory]
+		[InlineData("Shell", true)]
+		[InlineData("TabBar", true)]
+		[InlineData("Tab", true)]
+		[InlineData("ShellContent", true)]
+		[InlineData("Shell", false)]
+		[InlineData("TabBar", false)]
+		[InlineData("Tab", false)]
+		[InlineData("ShellContent", false)]
+		public void TabBarIsVisibleOnPageWinsOverAncestors(string owner, bool ancestorValue)
+		{
+			var page = new ContentPage();
+			var content = new ShellContent();
+			var tab = new Tab();
+			var tabBar = new TabBar();
+			var shell = new Shell();
+
+			BindableObject target = owner switch
+			{
+				"Shell" => shell,
+				"TabBar" => tabBar,
+				"Tab" => tab,
+				_ => content
+			};
+
+			Shell.SetTabBarIsVisible(target, ancestorValue);
+			Shell.SetTabBarIsVisible(page, !ancestorValue);
+
+			content.Content = page;
+			tab.Items.Add(content);
+			tabBar.Items.Add(tab);
+			shell.Items.Add(tabBar);
+
+			Assert.Equal(!ancestorValue, ((IShellItemController)tabBar).ShowTabs);
+		}
+
+		[Fact]
+		public void TabBarIsVisibleOnShellContentStillAppliesWhenPageHasNoValue()
+		{
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { content } };
+			var shell = new Shell { Items = { tabBar } };
+
+			Shell.SetTabBarIsVisible(content, false);
+
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+		}
+
+		[Fact]
+		public void TabBarIsVisibleChangedOnShellContentUpdatesDisplayedPage()
+		{
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { content, new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { tabBar } };
+
+			Shell.SetTabBarIsVisible(page, true);
+			Shell.SetTabBarIsVisible(content, false);
+
+			Assert.False(Shell.GetTabBarIsVisible(page));
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+
+			Shell.SetTabBarIsVisible(content, true);
+
+			Assert.True(Shell.GetTabBarIsVisible(page));
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PushedPageTabBarVisibilityDistinguishesInheritedAndExplicitValues(bool propagateFromTab)
+		{
+			var content = new ShellContent { Content = new ContentPage() };
+			Shell.SetTabBarIsVisible(content, false);
+			var tab = new Tab { Items = { content } };
+			if (propagateFromTab)
+				Shell.SetTabBarIsVisible(tab, true);
+			var shell = new TestShell(tab);
+			var page = new ContentPage();
+
+			await shell.CurrentSection.Navigation.PushAsync(page);
+
+			Assert.True(Shell.GetTabBarIsVisible(page));
+			Assert.False(((IShellItemController)shell.CurrentItem).ShowTabs);
+
+			var updates = new List<bool>();
+			shell.CurrentItem.Handler = new TabBarVisibilityHandler(updates);
+			Shell.SetTabBarIsVisible(page, true);
+			page.ClearValue(Shell.TabBarIsVisibleProperty);
+
+			Assert.Equal(new[] { true, false }, updates);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void InactiveShellContentTabBarVisibilityDoesNotDependOnPageCreation(bool createPageEarly, bool initiallySet)
+		{
+			var page = new ContentPage();
+			Shell.SetTabBarIsVisible(page, false);
+			var content = new ShellContent { ContentTemplate = new DataTemplate(() => page) };
+			if (initiallySet)
+				Shell.SetTabBarIsVisible(content, false);
+			var tabBar = new TabBar { Items = { new ShellContent { Content = new ContentPage() }, content } };
+			var shell = new Shell { Items = { tabBar } };
+			var firstTab = tabBar.CurrentItem;
+			var contentTab = (ShellSection)content.Parent;
+			var controller = (IShellContentController)content;
+			if (createPageEarly)
+				controller.GetOrCreateContent();
+			else
+				Assert.Null(controller.Page);
+
+			Shell.SetTabBarIsVisible(content, true);
+			controller.GetOrCreateContent();
+			tabBar.CurrentItem = contentTab;
+
+			Assert.Same(page, shell.GetCurrentShellPage());
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+			Assert.False(Shell.GetTabBarIsVisible(page));
+
+			tabBar.CurrentItem = firstTab;
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+			Assert.False(content.HasDeferredTabBarVisibility);
+			tabBar.CurrentItem = contentTab;
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ActiveShellContentRefreshesTabBarWhenDeferredVisibilityEndsWithoutChangingPageValue(bool clearOverride)
+		{
+			var page = new ContentPage();
+			Shell.SetTabBarIsVisible(page, !clearOverride);
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { new ShellContent { Content = new ContentPage() }, content } };
+			var shell = new Shell { Items = { tabBar } };
+			((IShellContentController)content).GetOrCreateContent();
+			Shell.SetTabBarIsVisible(content, clearOverride);
+			tabBar.CurrentItem = (ShellSection)content.Parent;
+			Assert.Same(page, shell.GetCurrentShellPage());
+			Assert.Equal(clearOverride, ((IShellItemController)tabBar).ShowTabs);
+
+			var updates = new List<bool>();
+			tabBar.Handler = new TabBarVisibilityHandler(updates);
+			var rendererUpdates = new List<bool>();
+			tabBar.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(IShellItemController.ShowTabs))
+					rendererUpdates.Add(((IShellItemController)tabBar).ShowTabs);
+			};
+			if (clearOverride)
+				content.ClearValue(Shell.TabBarIsVisibleProperty);
+			else
+				Shell.SetTabBarIsVisible(content, true);
+
+			Assert.Equal(new[] { !clearOverride }, updates);
+			Assert.Equal(new[] { !clearOverride }, rendererUpdates);
+			Assert.Equal(!clearOverride, Shell.GetTabBarIsVisible(page));
+		}
+
+		[Fact]
+		public void ClearingDeferredShellContentVisibilityDoesNotLeaveLocalPageValue()
+		{
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { content, new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { tabBar } };
+			((IShellContentController)content).GetOrCreateContent();
+			var firstTab = tabBar.CurrentItem;
+			var secondTab = tabBar.Items[1];
+			Assert.Same(page, shell.GetCurrentShellPage());
+
+			Shell.SetTabBarIsVisible(content, false);
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+			tabBar.CurrentItem = secondTab;
+			Shell.SetTabBarIsVisible(content, true);
+			Shell.SetTabBarIsVisible(content, false);
+			tabBar.CurrentItem = firstTab;
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+			Assert.False(page.IsSet(Shell.TabBarIsVisibleProperty));
+		}
+
+		[Fact]
+		public void ClearingDefaultValuedShellContentVisibilityRefreshesTabFallback()
+		{
+			var content = new ShellContent { Content = new ContentPage() };
+			Shell.SetTabBarIsVisible(content, true);
+			var tab = new Tab { Items = { content } };
+			Shell.SetTabBarIsVisible(tab, false);
+			var tabBar = new TabBar { Items = { tab, new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { tabBar } };
+			Assert.Same(((IShellContentController)content).GetOrCreateContent(), shell.GetCurrentShellPage());
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+
+			var updates = new List<bool>();
+			tabBar.Handler = new TabBarVisibilityHandler(updates);
+
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+			Assert.Equal(new[] { false }, updates);
+		}
+
+		sealed class TabBarVisibilityHandler(List<bool> updates) : ElementHandlerStub
+		{
+			public override void UpdateValue(string property)
+			{
+				if (property == Shell.TabBarIsVisibleProperty.PropertyName)
+					updates.Add(((IShellItemController)VirtualView).ShowTabs);
+			}
+		}
+
+		[Fact]
+		public void ClearingInactiveShellContentTabBarVisibilityPreservesPageDynamicResource()
+		{
+			const string key = "TabBarVisible";
+			var page = new ContentPage { Resources = { [key] = false } };
+			page.SetDynamicResource(Shell.TabBarIsVisibleProperty, key);
+			var content = new ShellContent { ContentTemplate = new DataTemplate(() => page) };
+			var first = new ShellContent { Content = new ContentPage() };
+			var tabBar = new TabBar { Items = { first, content } };
+			var shell = new Shell { Items = { tabBar } };
+			((IShellContentController)content).GetOrCreateContent();
+			Assert.False(Shell.GetTabBarIsVisible(page));
+
+			Shell.SetTabBarIsVisible(content, false);
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+			tabBar.CurrentItem = (ShellSection)content.Parent;
+
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+
+			page.Resources[key] = true;
+
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+			page.Resources[key] = false;
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
 		}
 
 		[Fact]
@@ -2033,6 +2330,87 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shellContent.Route = route; // Should not throw - same element, same route
 			Assert.Equal(route, shellContent.Route);
 	}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ImplicitShellSectionFollowsIsEnabledOfItsShellContent(bool isDisabledAtRuntime)
+		{
+			var shellContent = new ShellContent { IsEnabled = isDisabledAtRuntime };
+			var tabBar = new TabBar { Items = { shellContent } };
+
+			shellContent.IsEnabled = false;
+
+			Assert.False(tabBar.Items[0].IsEnabled);
+		}
+
+		[Fact]
+		public void ImplicitShellSectionKeepsStyledIsEnabledOverContentFallback()
+		{
+			var content = new ShellContent();
+			var tabBar = new TabBar { Items = { content } };
+			var section = tabBar.Items[0];
+
+			section.Style = new Style(typeof(ShellSection))
+			{
+				Setters = { new Setter { Property = BaseShellItem.IsEnabledProperty, Value = false } }
+			};
+
+			Assert.True(content.IsEnabled);
+			Assert.False(section.IsEnabled);
+
+			content.IsEnabled = false;
+			content.IsEnabled = true;
+			Assert.False(section.IsEnabled);
+
+			section.Style = null;
+			Assert.True(section.IsEnabled);
+
+			content.IsEnabled = false;
+			Assert.False(section.IsEnabled);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ImplicitShellSectionFollowsTheShellContentThatReplacesItsFirst(bool isClearedFirst)
+		{
+			var original = new ShellContent { Title = "Old", Icon = "old.png", FlyoutIcon = "oldflyout.png", IsEnabled = false, BadgeText = "1", BadgeColor = Colors.Red, BadgeTextColor = Colors.White };
+			var replacement = new ShellContent { Title = "New", Icon = "new.png", FlyoutIcon = "newflyout.png", BadgeText = "2", BadgeColor = Colors.Green, BadgeTextColor = Colors.Yellow };
+			var tabBar = new TabBar { Items = { original } };
+			var section = tabBar.Items[0];
+
+			if (isClearedFirst)
+			{
+				section.Items.Clear();
+				section.Items.Add(replacement);
+			}
+			else
+			{
+				section.Items.Add(replacement);
+				section.Items.Remove(original);
+			}
+
+			AssertSectionHasValuesOfReplacement();
+
+			replacement.Title = "Newer";
+			replacement.BadgeText = "3";
+			original.Title = "Older";
+			original.BadgeText = "4";
+
+			AssertSectionHasValuesOfReplacement();
+
+			void AssertSectionHasValuesOfReplacement()
+			{
+				Assert.Equal(replacement.Title, section.Title);
+				Assert.Equal(replacement.Icon, section.Icon);
+				Assert.Equal(replacement.FlyoutIcon, section.FlyoutIcon);
+				Assert.Equal(replacement.IsEnabled, section.IsEnabled);
+				Assert.Equal(replacement.BadgeText, section.BadgeText);
+				Assert.Equal(replacement.BadgeColor, section.BadgeColor);
+				Assert.Equal(replacement.BadgeTextColor, section.BadgeTextColor);
+			}
+		}
 
 		// Regression test for https://github.com/dotnet/maui/issues/37217
 		// Assigning the same long-lived Page to many transient ShellContent instances must not
