@@ -22,6 +22,7 @@ internal sealed class MauiImageButton : UIButton
 	bool _expectingButtonRadiusNotification;
 	NFloat _buttonRadiusBeingWritten;
 	uint _buttonRadiusWriteVersion;
+	NFloat? _radiusBeforeConfigurationUpdate;
 	bool _reclampButtonAfterWrite;
 	(double Request, NFloat Radius)? _buttonClampBeingWritten;
 	HashSet<(double Request, NFloat Radius, Action<IElementHandler, IElement>? Mapping)>? _exposedClampMappings;
@@ -69,9 +70,21 @@ internal sealed class MauiImageButton : UIButton
 
 	public override void LayoutSubviews()
 	{
-		base.LayoutSubviews();
+		var layer = BeginConfigurationUpdate();
+		try
+		{
+			base.LayoutSubviews();
+			LayoutImage();
+		}
+		finally
+		{
+			EndConfigurationUpdate(layer);
+		}
+	}
 
-		if (Configuration is not { } config || ImageView is not { } imageView || imageView.Image is null)
+	void LayoutImage()
+	{
+		if (ImageView is not { Image: not null } imageView || Configuration is not { } config)
 			return;
 
 		var insets = config.ContentInsets;
@@ -97,6 +110,39 @@ internal sealed class MauiImageButton : UIButton
 		imageView.Frame = new CGRect(left, insets.Top,
 			(nfloat)Math.Max(0, bounds.Width - left - right),
 			(nfloat)Math.Max(0, bounds.Height - insets.Top - insets.Bottom));
+	}
+
+	public override void UpdateConfiguration()
+	{
+		var layer = BeginConfigurationUpdate();
+		try
+		{
+			base.UpdateConfiguration();
+		}
+		finally
+		{
+			EndConfigurationUpdate(layer);
+		}
+	}
+
+	CALayer? BeginConfigurationUpdate()
+	{
+		if (_radiusBeforeConfigurationUpdate.HasValue || Configuration is null)
+			return null;
+
+		var layer = Layer;
+		_radiusBeforeConfigurationUpdate = layer.CornerRadius;
+		return layer;
+	}
+
+	void EndConfigurationUpdate(CALayer? layer)
+	{
+		if (layer is null || _radiusBeforeConfigurationUpdate is not { } radius)
+			return;
+
+		_radiusBeforeConfigurationUpdate = null;
+		if (layer.CornerRadius != radius)
+			WriteButtonCornerRadius(layer, radius);
 	}
 
 	void EnsureBoundsObservation()
@@ -301,7 +347,10 @@ internal sealed class MauiImageButton : UIButton
 	void WriteButtonCornerRadius(CALayer layer, NFloat radius, bool fromMapping = false)
 	{
 		if (!fromMapping && layer.CornerRadius == radius)
+		{
+			RememberRadiusDuringConfigurationUpdate(radius);
 			return;
+		}
 
 		var wasWriting = _writingButtonRadius;
 		var wasExpectingNotification = _expectingButtonRadiusNotification;
@@ -321,6 +370,8 @@ internal sealed class MauiImageButton : UIButton
 			if (layer.Handle != IntPtr.Zero)
 			{
 				var committed = layer.CornerRadius;
+				if (committed == radius)
+					RememberRadiusDuringConfigurationUpdate(committed);
 				if (committed != _buttonRadiusBeingWritten && committed != radius)
 					_ownsRadius = false;
 				// A prior callback can map a newer request before this setter stores
@@ -343,6 +394,12 @@ internal sealed class MauiImageButton : UIButton
 			_reclampButtonAfterWrite = false;
 			UpdateButtonCornerRadius();
 		}
+	}
+
+	void RememberRadiusDuringConfigurationUpdate(NFloat radius)
+	{
+		if (_radiusBeforeConfigurationUpdate.HasValue)
+			_radiusBeforeConfigurationUpdate = radius;
 	}
 
 	void UpdateBackgroundCornerRadius() => UpdateBackgroundCornerRadius(finishingBackgroundMapping: false);
@@ -430,7 +487,8 @@ internal sealed class MauiImageButton : UIButton
 	{
 		if (_expectingButtonRadiusNotification)
 			_expectingButtonRadiusNotification = false;
-		else
+		// UIKit may write the configured background radius during layout. It does not take ownership.
+		else if (!_radiusBeforeConfigurationUpdate.HasValue)
 			_ownsRadius = false;
 	}
 

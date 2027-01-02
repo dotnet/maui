@@ -121,6 +121,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfigurationRefreshPreservesImageButtonCornerRadius(bool useNativeRadius)
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Size(50, 50),
+				CornerRadius = 100
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				Assert.NotNull(button.Configuration);
+				handler.PlatformArrange(new Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
+				if (useNativeRadius)
+					button.Layer.CornerRadius = 7;
+
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(12, 12));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 12, 12)));
+				button.SetImage(image, UIControlState.Normal);
+				button.SetNeedsUpdateConfiguration();
+				handler.PlatformArrange(new Rect(0, 0, 40, 40));
+				LayoutImageButton(handler);
+
+				Assert.NotNull(button.ImageView.Image);
+				Assert.Equal(useNativeRadius ? 7 : 20, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task CornerRadiusUsesFinalNativeBoundsWhenWrapperSizeIsUnchanged(bool constrainMinimumWidth)
