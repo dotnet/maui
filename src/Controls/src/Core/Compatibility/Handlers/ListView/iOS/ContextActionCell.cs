@@ -394,22 +394,36 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_buttons.RemoveAt(_buttons.Count - 1);
 		}
 
-		UIButton GetButton(MenuItem item)
+		static UIButton CreateButton(RectangleF frame, UIImage background, string title, nfloat rowWidth, out nfloat desiredWidth)
 		{
-			var button = new UIButton(new RectangleF(0, 0, 1, 1));
+			var button = new UIButton(frame);
 
-			if (!item.IsDestructive)
-				button.SetBackgroundImage(NormalBackground, UIControlState.Normal);
-			else
-				button.SetBackgroundImage(DestructiveBackground, UIControlState.Normal);
+			// Capture the default title font before the configuration takes over the title appearance.
+			var font = button.TitleLabel.Font;
+			const int horizontalInset = 15;
 
-			button.SetTitle(item.Text, UIControlState.Normal);
+			// Measure the caption independently of the configured label's initial frame and update timing.
+			using var caption = new NSString(title ?? string.Empty);
+			var titleWidth = caption.GetSizeUsingAttributes(new UIStringAttributes { Font = font }).Width;
+			desiredWidth = (nfloat)Math.Ceiling(Math.Min(rowWidth, titleWidth)) + 2 * horizontalInset;
 
-#pragma warning disable CA1416, CA1422 // TODO: 'UIButton.TitleEdgeInsets' is unsupported on: 'ios' 15.0 and later
-			button.TitleEdgeInsets = new UIEdgeInsets(0, 15, 0, 15);
-#pragma warning restore CA1416, CA1422
+			var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+			configuration.ContentInsets = new NSDirectionalEdgeInsets(0, horizontalInset, 0, horizontalInset);
+			configuration.BaseForegroundColor = UIColor.White;
+			configuration.TitleTextAttributesTransformer = (attributes) =>
+			{
+				var updatedAttributes = new UIStringAttributes((NSMutableDictionary)attributes.MutableCopy()) { Font = font };
+				return updatedAttributes.Dictionary;
+			};
 
-			button.Enabled = item.IsEnabled;
+			var backgroundConfiguration = configuration.Background;
+			backgroundConfiguration.Image = background;
+			backgroundConfiguration.ImageContentMode = UIViewContentMode.ScaleToFill;
+			backgroundConfiguration.CornerRadius = 0;
+			configuration.Background = backgroundConfiguration;
+
+			button.Configuration = configuration;
+			button.SetTitle(title, UIControlState.Normal);
 
 			return button;
 		}
@@ -555,9 +569,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (item.IsDestructive)
 					destructive = item;
 
-				var button = GetButton(item);
+				var button = CreateButton(new RectangleF(0, 0, 1, 1),
+					item.IsDestructive ? DestructiveBackground : NormalBackground, item.Text, width, out var buttonWidth);
+				button.Enabled = item.IsEnabled;
 				button.Tag = i;
-				var buttonWidth = button.TitleLabel.SizeThatFits(new SizeF(width, height)).Width + 30;
 				if (buttonWidth > largestWidth)
 					largestWidth = buttonWidth;
 
@@ -581,14 +596,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					resize = true;
 				}
 
-				var button = new UIButton(new RectangleF(0, 0, largestWidth, height));
-				button.SetBackgroundImage(NormalBackground, UIControlState.Normal);
-#pragma warning disable CA1416, CA1422 // TODO: 'UIButton.TitleEdgeInsets' is unsupported on: 'ios' 15.0 and later
-				button.TitleEdgeInsets = new UIEdgeInsets(0, 15, 0, 15);
-#pragma warning restore CA1416, CA1422
-				button.SetTitle(StringResources.More, UIControlState.Normal);
-
-				var moreWidth = button.TitleLabel.SizeThatFits(new SizeF(width, height)).Width + 30;
+				var button = CreateButton(new RectangleF(0, 0, largestWidth, height),
+					NormalBackground, StringResources.More, width, out var moreWidth);
 				if (moreWidth > largestWidth)
 				{
 					largestWidth = moreWidth;

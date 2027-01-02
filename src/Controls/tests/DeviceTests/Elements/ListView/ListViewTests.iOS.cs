@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using UIKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -180,8 +181,18 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					foreach (var subview in view.Subviews)
 					{
-						if (subview is UIKit.UIButton button)
-							titles.Add(button.CurrentTitle);
+						if (subview is UIButton button)
+						{
+							button.LayoutIfNeeded();
+							var label = button.TitleLabel;
+							var title = Assert.IsType<string>(button.CurrentTitle);
+							Assert.Equal(title, label.Text);
+							using var caption = new Foundation.NSString(title);
+							var titleWidth = caption.GetSizeUsingAttributes(new UIStringAttributes { Font = label.Font }).Width;
+							Assert.True(label.Bounds.Width >= titleWidth - 1, "The laid-out label must fit the title.");
+							Assert.True(button.Bounds.Width >= titleWidth + 30 - 1, "The action must fit the title and both side insets.");
+							titles.Add(title);
+						}
 						else if (subview is not ViewCellRenderer.ViewTableCell)
 							Collect(subview, titles);
 					}
