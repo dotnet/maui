@@ -4,7 +4,7 @@ using PlatformView = UIKit.UIStepper;
 using PlatformView = Microsoft.Maui.Platform.MauiStepper;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Platform.MauiStepper;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -25,10 +25,13 @@ namespace Microsoft.Maui.Handlers
 #elif __IOS__ || MACCATALYST
 			[nameof(IStepper.FlowDirection)] = MapFlowDirection,
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<IStepper, IStepperHandler> CommandMapper = new(ViewCommandMapper)
 		{
+#if __IOS__ || MACCATALYST
+			[nameof(IStepper.Frame)] = MapMacIdiomFrame,
+#endif
 		};
 
 		public StepperHandler() : base(Mapper, CommandMapper)
