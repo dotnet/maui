@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "scope": "release-rollover-trial/sr3-recovery-main-20270102",
+  "releaseBand": "11.0.1xx",
+  "sr": 3,
+  "fixBranch": "release-rollover-trial/sr3-recovery-main-20270102/main",
+  "featureBranch": "release-rollover-trial/sr3-recovery-main-20270102/features",
+  "pullRequest": 42881,
+  "plan": {
+    "mergeSha": "215baf0b3e28836674395b209ff73b438682e116",
+    "candidateSha": "2dc59a0550d5120294604e1d9fed159b9f66618a",
+    "inflightSha": "d21db960322cd28faa55b59aacb23222e652f5ea",
+    "normalizedSha": "a9bb8cb81f3bbc40410e18d36ee64cd701199de4",
+    "servicingSha": "8eef70588a3db05862da84f813e5b4e03a7c3880",
+    "nextCandidateSha": "bad823b6a62622b07f001ccae7146986776817fe",
+    "nextInflightSha": "b85bfc61d19274012fb19e06334da9da13e4d3d1"
+  }
+}
