@@ -506,10 +506,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var shellContent = new ShellContent();
 			var shell = new TestShell(new TestFlyoutItem(new TestShellSection(shellContent)));
 			await shell.GoToAsync(nameof(BackNavigationDefaultsToAnimatedWhenNotSpecified));
-
+			
 			// Navigate back without specifying animate parameter (null)
 			await shell.GoToAsync("..");
-
+			
 			// Should default to animated (true) to match other navigation methods
 			Assert.True(shell.LastPopWasAnimated);
 		}
@@ -2300,7 +2300,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shellContent.Route = route;
 			shellContent.Route = route; // Should not throw - same element, same route
 			Assert.Equal(route, shellContent.Route);
-		}
+	}
 
 		// Regression test for https://github.com/dotnet/maui/issues/37217
 		// Assigning the same long-lived Page to many transient ShellContent instances must not
