@@ -121,6 +121,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfigurationRefreshPreservesImageButtonCornerRadius(bool useNativeRadius)
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Size(50, 50),
+				CornerRadius = 100
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				Assert.NotNull(button.Configuration);
+				handler.PlatformArrange(new Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
+				if (useNativeRadius)
+					button.Layer.CornerRadius = 7;
+
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(12, 12));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 12, 12)));
+				button.SetImage(image, UIControlState.Normal);
+				button.SetNeedsUpdateConfiguration();
+				handler.PlatformArrange(new Rect(0, 0, 40, 40));
+				LayoutImageButton(handler);
+
+				Assert.NotNull(button.ImageView.Image);
+				Assert.Equal(useNativeRadius ? 7 : 20, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task CornerRadiusUsesFinalNativeBoundsWhenWrapperSizeIsUnchanged(bool constrainMinimumWidth)
@@ -2370,6 +2406,42 @@ namespace Microsoft.Maui.DeviceTests
 		UIButton GetPlatformImageButton(ImageButtonHandler imageButtonHandler) =>
 			imageButtonHandler.PlatformView;
 
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft)]
+		[InlineData(FlowDirection.RightToLeft, FlowDirection.LeftToRight)]
+		public async Task ImageFrameKeepsPhysicalPaddingWhenFlowDirectionChanges(FlowDirection initialDirection, FlowDirection updatedDirection)
+		{
+			var imageButton = new ImageButton
+			{
+				Padding = new Thickness(20, 0, 4, 0),
+				FlowDirection = initialDirection
+			};
+			var handler = await CreateHandlerAsync(imageButton);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformButton = GetPlatformImageButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(12, 12));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 12, 12)));
+				platformButton.SetImage(image, UIControlState.Normal);
+				platformButton.Frame = new CGRect(0, 0, 100, 50);
+
+				AssertFrame(initialDirection);
+				imageButton.FlowDirection = updatedDirection;
+				AssertFrame(updatedDirection);
+
+				void AssertFrame(FlowDirection direction)
+				{
+					platformButton.SetNeedsLayout();
+					platformButton.LayoutIfNeeded();
+					Assert.Equal(direction == FlowDirection.RightToLeft
+						? UIUserInterfaceLayoutDirection.RightToLeft
+						: UIUserInterfaceLayoutDirection.LeftToRight, platformButton.EffectiveUserInterfaceLayoutDirection);
+					Assert.Equal(new CGRect(20, 0, 76, 50), platformButton.ImageView.Frame);
+				}
+			});
+		}
+
 		UIColor GetNativeStrokeColor(ImageButtonHandler imageButtonHandler)
 		{
 			var platformButton = GetPlatformImageButton(imageButtonHandler);
@@ -2504,10 +2576,13 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#pragma warning disable CA1416, CA1422
-		UIEdgeInsets GetNativePadding(ImageButtonHandler imageButtonHandler) =>
-			GetPlatformImageButton(imageButtonHandler).ContentEdgeInsets;
-#pragma warning restore CA1416, CA1422
+		UIEdgeInsets GetNativePadding(ImageButtonHandler imageButtonHandler)
+		{
+			var button = GetPlatformImageButton(imageButtonHandler);
+			var insets = button.Configuration.ContentInsets;
+			var rtl = button.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			return new UIEdgeInsets(insets.Top, rtl ? insets.Trailing : insets.Leading, insets.Bottom, rtl ? insets.Leading : insets.Trailing);
+		}
 
 		bool ImageSourceLoaded(ImageButtonHandler imageButtonHandler) =>
 			imageButtonHandler.PlatformView.ImageView.Image != null;

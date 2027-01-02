@@ -3,12 +3,17 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using CoreAnimation;
+using CoreGraphics;
+using Foundation;
+using ObjCRuntime;
 using UIKit;
 
 namespace Microsoft.Maui.Platform;
 
 internal sealed class MauiImageButton : UIButton
 {
+	static readonly NativeHandle ButtonWithTypeSelector = Selector.GetHandle("buttonWithType:");
+
 	internal const string KeepMappedGradientRadiusSwitch = "Microsoft.Maui.ImageButton.KeepMappedGradientRadius";
 	readonly bool _keepMappedGradientRadius = AppContext.TryGetSwitch(KeepMappedGradientRadiusSwitch, out var enabled) && enabled;
 	double _requestedRadius = -1;
@@ -17,6 +22,7 @@ internal sealed class MauiImageButton : UIButton
 	bool _expectingButtonRadiusNotification;
 	NFloat _buttonRadiusBeingWritten;
 	uint _buttonRadiusWriteVersion;
+	NFloat? _radiusBeforeConfigurationUpdate;
 	bool _reclampButtonAfterWrite;
 	(double Request, NFloat Radius)? _buttonClampBeingWritten;
 	HashSet<(double Request, NFloat Radius, Action<IElementHandler, IElement>? Mapping)>? _exposedClampMappings;
@@ -42,13 +48,103 @@ internal sealed class MauiImageButton : UIButton
 	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The button already owns its background sublayer; removal clears this reference.")]
 	CALayer? _backgroundLayer;
 
-	internal MauiImageButton() : base(UIButtonType.System)
+	internal UIUserInterfaceLayoutDirection? InsetsLayoutDirection { get; set; }
+
+	MauiImageButton(NativeHandle handle) : base(handle)
 	{
 		_radiusObservation = KeyValueObservation.ObserveCornerRadius(Layer, OnRadiusChanging, beforeChange: true);
 	}
 
-	// The System button factory returns a native UIKit button; a managed LayoutSubviews
-	// override cannot observe its geometry.
+	internal static MauiImageButton Create()
+	{
+		// The managed UIButton(UIButtonType) constructor doesn't create a native subclass.
+		var handle = NativeHandle_objc_msgSend_nint(Class.GetHandle(typeof(MauiImageButton)), ButtonWithTypeSelector, (nint)(long)UIButtonType.System);
+		var button = Runtime.GetNSObject<MauiImageButton>(handle)
+			?? throw new InvalidOperationException("Unable to create the ImageButton platform view.");
+		button.Configuration = UIButtonConfiguration.PlainButtonConfiguration;
+		return button;
+	}
+
+	[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+	static extern NativeHandle NativeHandle_objc_msgSend_nint(NativeHandle receiver, NativeHandle selector, nint arg);
+
+	public override void LayoutSubviews()
+	{
+		var layer = BeginConfigurationUpdate();
+		try
+		{
+			base.LayoutSubviews();
+			LayoutImage();
+		}
+		finally
+		{
+			EndConfigurationUpdate(layer);
+		}
+	}
+
+	void LayoutImage()
+	{
+		if (ImageView is not { Image: not null } imageView || Configuration is not { } config)
+			return;
+
+		var insets = config.ContentInsets;
+		var layoutDirection = EffectiveUserInterfaceLayoutDirection;
+		if (InsetsLayoutDirection is { } previousDirection && previousDirection != layoutDirection)
+		{
+			InsetsLayoutDirection = layoutDirection;
+			if (insets.Leading != insets.Trailing)
+			{
+				// MAUI padding is physical, but configuration insets follow the effective direction.
+				insets = new NSDirectionalEdgeInsets(insets.Top, insets.Trailing, insets.Bottom, insets.Leading);
+				config.ContentInsets = insets;
+				Configuration = config;
+			}
+		}
+
+		var isRightToLeft = layoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+		var left = isRightToLeft ? insets.Trailing : insets.Leading;
+		var right = isRightToLeft ? insets.Leading : insets.Trailing;
+
+		// The image view fills the padded area so its content mode can apply the MAUI aspect.
+		var bounds = Bounds;
+		imageView.Frame = new CGRect(left, insets.Top,
+			(nfloat)Math.Max(0, bounds.Width - left - right),
+			(nfloat)Math.Max(0, bounds.Height - insets.Top - insets.Bottom));
+	}
+
+	public override void UpdateConfiguration()
+	{
+		var layer = BeginConfigurationUpdate();
+		try
+		{
+			base.UpdateConfiguration();
+		}
+		finally
+		{
+			EndConfigurationUpdate(layer);
+		}
+	}
+
+	CALayer? BeginConfigurationUpdate()
+	{
+		if (_radiusBeforeConfigurationUpdate.HasValue || Configuration is null)
+			return null;
+
+		var layer = Layer;
+		_radiusBeforeConfigurationUpdate = layer.CornerRadius;
+		return layer;
+	}
+
+	void EndConfigurationUpdate(CALayer? layer)
+	{
+		if (layer is null || _radiusBeforeConfigurationUpdate is not { } radius)
+			return;
+
+		_radiusBeforeConfigurationUpdate = null;
+		if (layer.CornerRadius != radius)
+			WriteButtonCornerRadius(layer, radius);
+	}
+
 	void EnsureBoundsObservation()
 	{
 		if (_boundsObservation is null && Handle != IntPtr.Zero)
@@ -251,7 +347,10 @@ internal sealed class MauiImageButton : UIButton
 	void WriteButtonCornerRadius(CALayer layer, NFloat radius, bool fromMapping = false)
 	{
 		if (!fromMapping && layer.CornerRadius == radius)
+		{
+			RememberRadiusDuringConfigurationUpdate(radius);
 			return;
+		}
 
 		var wasWriting = _writingButtonRadius;
 		var wasExpectingNotification = _expectingButtonRadiusNotification;
@@ -271,6 +370,8 @@ internal sealed class MauiImageButton : UIButton
 			if (layer.Handle != IntPtr.Zero)
 			{
 				var committed = layer.CornerRadius;
+				if (committed == radius)
+					RememberRadiusDuringConfigurationUpdate(committed);
 				if (committed != _buttonRadiusBeingWritten && committed != radius)
 					_ownsRadius = false;
 				// A prior callback can map a newer request before this setter stores
@@ -293,6 +394,12 @@ internal sealed class MauiImageButton : UIButton
 			_reclampButtonAfterWrite = false;
 			UpdateButtonCornerRadius();
 		}
+	}
+
+	void RememberRadiusDuringConfigurationUpdate(NFloat radius)
+	{
+		if (_radiusBeforeConfigurationUpdate.HasValue)
+			_radiusBeforeConfigurationUpdate = radius;
 	}
 
 	void UpdateBackgroundCornerRadius() => UpdateBackgroundCornerRadius(finishingBackgroundMapping: false);
@@ -380,7 +487,8 @@ internal sealed class MauiImageButton : UIButton
 	{
 		if (_expectingButtonRadiusNotification)
 			_expectingButtonRadiusNotification = false;
-		else
+		// UIKit may write the configured background radius during layout. It does not take ownership.
+		else if (!_radiusBeforeConfigurationUpdate.HasValue)
 			_ownsRadius = false;
 	}
 
