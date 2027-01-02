@@ -18,10 +18,11 @@ public class Bugzilla36955 : _IssuesUITest
 	public void Bugzilla36955Test()
 	{
 		App.WaitForElement("Button");
-		Assert.That(App.FindElement("Button").GetText(), Is.EqualTo("False"));
+		Assert.That(App.WaitForTextEqualToElement("Button", "False"), Is.True);
 
+		// Toggling can replace the button's native element, so find it again on each read.
 		ToggleSwitch();
-		Assert.That(App.FindElement("Button").GetText(), Is.EqualTo("True"));
+		Assert.That(App.WaitForTextEqualToElement("Button", "True"), Is.True);
 	}
 	void ToggleSwitch()
 	{

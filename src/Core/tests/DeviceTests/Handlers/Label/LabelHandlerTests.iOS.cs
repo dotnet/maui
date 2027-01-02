@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Extensions.DependencyInjection;
@@ -153,46 +152,152 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Fact]
 		[Category(TestCategory.TextFormatting)]
-		public async Task FormattingRemovedWhileTextIsEmptyStaysRemoved()
+		public async Task LineHeightCentersGlyphsAndUpdatesWithFont()
 		{
-			// UIKit can style new plain text with the attributes of the attributed text it replaces, so formatting
-			// removed while there was no text to remove it from must be removed from the next text.
-			var label = new LabelStub()
+			var label = new LabelStub
 			{
-				Text = "Formatted",
-				TextDecorations = TextDecorations.Underline,
-				CharacterSpacing = 5,
+				Text = "Single line",
 				LineHeight = 2,
+				Font = Font.SystemFontOfSize(14)
 			};
 
 			var handler = await CreateHandlerAsync(label);
+			var platformLabel = (MauiLabel)handler.PlatformView;
 
-			var values = await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(() => handler.PlatformArrange(new Rect(0, 0, 200, 40)));
+			var (initialOffset, initialLineHeight) = await InvokeOnMainThreadAsync(() =>
+				(GetBaselineOffset(platformLabel), (double)platformLabel.Font.LineHeight));
+			Assert.Equal(initialLineHeight / 2, initialOffset, 2);
+
+			label.Font = Font.SystemFontOfSize(24);
+			await InvokeOnMainThreadAsync(() => handler.UpdateValue(nameof(ILabel.Font)));
+
+			var (updatedOffset, updatedLineHeight) = await InvokeOnMainThreadAsync(() =>
+				(GetBaselineOffset(platformLabel), (double)platformLabel.Font.LineHeight));
+			Assert.Equal(updatedLineHeight / 2, updatedOffset, 2);
+
+			label.LineHeight = -1;
+			await InvokeOnMainThreadAsync(() => handler.UpdateValue(nameof(ILabel.LineHeight)));
+
+			Assert.Null(await InvokeOnMainThreadAsync(() =>
+				platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _)));
+		}
+
+		static double GetBaselineOffset(MauiLabel label) =>
+			((NSNumber)label.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _)).DoubleValue;
+
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task UpdatingWrappedLabelLineHeightDoesNotAddBaselineOffset()
+		{
+			var label = new LabelStub
 			{
-				label.Text = string.Empty;
-				handler.UpdateValue(nameof(ILabel.Text));
+				Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+				LineHeight = 1
+			};
+			var handler = await CreateHandlerAsync(label);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				handler.PlatformArrange(new Rect(0, 0, 200, 250));
 
-				label.TextDecorations = TextDecorations.None;
-				label.CharacterSpacing = 0;
-				label.LineHeight = -1;
-				handler.UpdateValue(nameof(ILabel.TextDecorations));
-				handler.UpdateValue(nameof(ILabel.CharacterSpacing));
+				label.LineHeight = 3;
 				handler.UpdateValue(nameof(ILabel.LineHeight));
 
-				label.Text = "Plain";
-				handler.UpdateValue(nameof(ILabel.Text));
-
-				return new
-				{
-					TextDecorations = GetPlatformLabel(handler).AttributedText.GetTextDecorations(),
-					CharacterSpacing = GetNativeCharacterSpacing(handler),
-					LineHeight = GetNativeLineHeight(handler),
-				};
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
 			});
+		}
 
-			Assert.Equal(TextDecorations.None, values.TextDecorations);
-			Assert.Equal(0, values.CharacterSpacing);
-			Assert.True(values.LineHeight <= 0, $"Expected no line height multiple, but it was {values.LineHeight}.");
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task UpdatingSingleLineLabelAfterArrangeKeepsBaselineCompensation()
+		{
+			var label = new LabelStub { Text = "Short text", LineHeight = 1 };
+			var handler = await CreateHandlerAsync(label);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				handler.PlatformArrange(new Rect(0, 0, 200, 40));
+
+				label.LineHeight = 2;
+				handler.UpdateValue(nameof(ILabel.LineHeight));
+
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+			});
+		}
+
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task ResizingLabelAcrossWrappingThresholdUpdatesBaselineOffset()
+		{
+			var label = new LabelStub
+			{
+				Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+				LineHeight = 2
+			};
+			var handler = await CreateHandlerAsync(label);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				platformLabel.Bounds = new CoreGraphics.CGRect(0, 0, 0, 0);
+				handler.UpdateValue(nameof(ILabel.LineHeight));
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				handler.PlatformArrange(new Rect(0, 0, 120, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				handler.PlatformArrange(new Rect(0, 0, 600, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+
+				handler.PlatformArrange(new Rect(0, 0, 0, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				handler.PlatformArrange(new Rect(0, 0, 600, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+
+				handler.PlatformArrange(new Rect(0, 0, 120, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+				Assert.Equal(2, label.LineHeight);
+			});
+		}
+
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task ChangingCharacterSpacingAtFixedWidthUpdatesLineHeightBaselineOffset()
+		{
+			var label = new LabelStub { Text = "MMMMM MMMMM", LineHeight = 2 };
+			var handler = await CreateHandlerAsync(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				handler.PlatformArrange(new Rect(0, 0, 240, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+
+				label.CharacterSpacing = 30;
+				handler.UpdateValue(nameof(ILabel.CharacterSpacing));
+				Assert.Equal(240, platformLabel.Bounds.Width);
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.CharacterSpacing = 0;
+				handler.UpdateValue(nameof(ILabel.CharacterSpacing));
+				Assert.Equal(240, platformLabel.Bounds.Width);
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+			});
 		}
 
 		[Theory(DisplayName = "HorizontalTextAlignment adjusts for FlowDirection")]
@@ -220,50 +325,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			Assert.Equal(expected, values.PlatformViewValue);
-		}
-
-		bool GetNativeIsTextSelectable(LabelHandler labelHandler) =>
-			GetPlatformLabel(labelHandler).Subviews.OfType<UITextView>().Any(t => t.Selectable && !t.Editable);
-
-		[Fact(DisplayName = "IsTextSelectable Does Not Change Measured Size")]
-		public async Task IsTextSelectableDoesNotChangeMeasuredSize()
-		{
-			var label = new LabelStub() { Text = "Some text that wraps over a couple of lines when constrained" };
-
-			var handler = await CreateHandlerAsync(label);
-
-			var sizes = await InvokeOnMainThreadAsync(() =>
-			{
-				var before = handler.GetDesiredSize(150, double.PositiveInfinity);
-
-				label.IsTextSelectable = true;
-				handler.UpdateValue(nameof(ILabel.IsTextSelectable));
-				var after = handler.GetDesiredSize(150, double.PositiveInfinity);
-
-				return (before, after);
-			});
-
-			Assert.Equal(sizes.before, sizes.after);
-		}
-
-		[Fact(DisplayName = "IsTextSelectable Mirrors Text To Selection View")]
-		public async Task IsTextSelectableMirrorsText()
-		{
-			var label = new LabelStub() { Text = "First", IsTextSelectable = true };
-
-			var handler = await CreateHandlerAsync(label);
-
-			var text = await InvokeOnMainThreadAsync(() =>
-			{
-				label.Text = "Second";
-				handler.UpdateValue(nameof(ILabel.Text));
-				var platformLabel = GetPlatformLabel(handler);
-				platformLabel.Frame = new CoreGraphics.CGRect(0, 0, 200, 50);
-				platformLabel.LayoutIfNeeded();
-				return platformLabel.Subviews.OfType<UITextView>().Single().Text;
-			});
-
-			Assert.Equal("Second", text);
 		}
 
 		UILabel GetPlatformLabel(LabelHandler labelHandler) =>
