@@ -428,25 +428,21 @@ sealed class XamlTypeConflictAnalyzer
 		if (expressionsOnly)
 			return;
 
-		if (TryParseMarkup(expression) is { } markup)
-			VisitMarkup(markup, expressionStart, source, resolver, expectedKind);
-	}
-
-	internal static ParsedMarkup? TryParseMarkup(string expression)
-	{
+		ParsedMarkup? markup = null;
 		try
 		{
 			var context = new MarkupParseContext(expression);
 			var remaining = expression;
 			if (new ReferenceMarkupParser().ParseExpression(ref remaining, context) is ParsedMarkup parsed &&
 				string.IsNullOrWhiteSpace(remaining))
-				return parsed;
+				markup = parsed;
 		}
 		catch (Exception exception) when (exception is XamlParseException or ArgumentException or IndexOutOfRangeException)
 		{
 			// Malformed markup remains the responsibility of the existing XAML parser.
 		}
-		return null;
+		if (markup is not null)
+			VisitMarkup(markup, expressionStart, source, resolver, expectedKind);
 	}
 
 	void VisitMarkup(ParsedMarkup markup, int expressionStart, ValueSource source, XmlNamespaceManager resolver, TypeValueKind expectedKind = TypeValueKind.None)
@@ -844,8 +840,8 @@ sealed class XamlTypeConflictAnalyzer
 		}
 	}
 
-	internal sealed record ParsedMarkup(string Name, int NameStart, IReadOnlyList<ParsedProperty> Properties);
-	internal sealed record ParsedProperty(string? Name, string? Literal, ParsedMarkup? Nested, int Start, int End);
+	sealed record ParsedMarkup(string Name, int NameStart, IReadOnlyList<ParsedProperty> Properties);
+	sealed record ParsedProperty(string? Name, string? Literal, ParsedMarkup? Nested, int Start, int End);
 
 	sealed class MarkupParseContext(string expression) : IServiceProvider
 	{

@@ -12,20 +12,19 @@ namespace Microsoft.Maui.Platform
 	{
 		public static void UpdateMinimum(this UISlider uiSlider, ISlider slider)
 		{
-			uiSlider.MinValue = SliderSteps.TryCreate(slider, out _) ? 0f : (float)slider.Minimum;
+			uiSlider.MinValue = (float)slider.Minimum;
 		}
 
 		public static void UpdateMaximum(this UISlider uiSlider, ISlider slider)
 		{
-			uiSlider.MaxValue = SliderSteps.TryCreate(slider, out _) ? 1f : (float)slider.Maximum;
+			uiSlider.MaxValue = (float)slider.Maximum;
 		}
 
 		public static void UpdateValue(this UISlider uiSlider, ISlider slider)
 		{
-			float value = SliderSteps.TryCreate(slider, out var steps) ? (float)steps.Position(slider.Value) : (float)slider.Value;
-			if (value != uiSlider.Value)
+			if ((float)slider.Value != uiSlider.Value)
 			{
-				uiSlider.Value = value;
+				uiSlider.Value = (float)slider.Value;
 			}
 		}
 
@@ -44,7 +43,7 @@ namespace Microsoft.Maui.Platform
 			if (slider.ThumbImageSource is not null && slider.Handler is not null)
 			{
 				var provider = slider.Handler.GetRequiredService<IImageSourceServiceProvider>();
-				uiSlider.UpdateThumbImageSourceAsync(slider, provider).FireAndForget(slider.Handler);
+				uiSlider.UpdateThumbImageSourceAsync(slider, provider).FireAndForget();
 			}
 			else
 				uiSlider.ThumbTintColor = slider.ThumbColor?.ToPlatform();

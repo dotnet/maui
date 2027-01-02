@@ -170,12 +170,12 @@ internal partial class ObservableItemTemplateCollection2 : ObservableCollection<
 			return;
 		}
 
-		container.Dispatcher.DispatchIfRequired((Collection: this, Args: args), static state =>
+		container.Dispatcher.DispatchIfRequired(() =>
 		{
-			if (!state.Collection._observeChanges)
+			if (!_observeChanges)
 				return;
 
-			state.Collection.InnerCollectionChanged(state.Args);
+			InnerCollectionChanged(args);
 		});
 	}
 

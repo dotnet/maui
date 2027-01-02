@@ -229,12 +229,6 @@ namespace Microsoft.Maui.Controls
             base.ViewWillAppear(animated);
         }
 
-        public override void ViewDidAppear(bool animated)
-        {
-            base.ViewDidAppear(animated);
-            TabbedPage.OnNavigationChildAppeared(Child, this);
-        }
-
         public override void ViewWillLayoutSubviews()
         {
             base.ViewWillLayoutSubviews();
@@ -867,13 +861,9 @@ namespace Microsoft.Maui.Controls
 
         void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == ToolbarItem.IsVisibleProperty.PropertyName ||
-                (sender is ToolbarItem { IsVisible: true } &&
-                    (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
-                     e.PropertyName == MenuItem.TextProperty.PropertyName ||
-                     e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName ||
-                     (e.PropertyName == ToolbarItem.GroupProperty.PropertyName &&
-                         sender is ToolbarItem { Order: ToolbarItemOrder.Secondary }))))
+            if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
+                e.PropertyName == MenuItem.TextProperty.PropertyName ||
+                e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
             {
                 if (!_toolbarUpdatePending)
                 {
@@ -923,19 +913,17 @@ namespace Microsoft.Maui.Controls
             }
 
             List<UIBarButtonItem>? primaries = null;
-            List<(ToolbarItem Item, UIMenuElement Action)>? secondaries = null;
+            List<UIMenuElement>? secondaries = null;
             var toolbarItems = _tracker.ToolbarItems;
 
             foreach (var item in toolbarItems)
             {
                 item.PropertyChanged += OnToolbarItemPropertyChanged;
                 _trackedToolbarItems.Add(item);
-                if (!item.IsVisible)
-                    continue;
 
                 if (item.Order == ToolbarItemOrder.Secondary)
                 {
-                    (secondaries ??= new()).Add((item, item.ToSecondarySubToolbarItem().PlatformAction));
+                    (secondaries ??= new()).Add(item.ToSecondarySubToolbarItem().PlatformAction);
                 }
                 else
                 {
@@ -948,7 +936,8 @@ namespace Microsoft.Maui.Controls
             if (secondaries is not null && secondaries.Count > 0)
             {
                 var menuIcon = UIImage.GetSystemImage("ellipsis.circle");
-                var menu = ToolbarItemExtensions.CreateSecondaryMenu(secondaries);
+                var menu = UIMenu.Create(string.Empty, null, UIMenuIdentifier.Edit,
+                    UIMenuOptions.DisplayInline, secondaries.ToArray());
                 var menuButton = new UIBarButtonItem(menuIcon, menu)
                 {
                     AccessibilityIdentifier = "SecondaryToolbarMenuButton"

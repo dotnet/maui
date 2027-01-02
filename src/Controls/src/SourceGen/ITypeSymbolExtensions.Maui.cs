@@ -36,25 +36,11 @@ static partial class ITypeSymbolExtensions
 
 	public static IFieldSymbol? GetBindableProperty(this ITypeSymbol type, string ns, ref string localName, out System.Boolean attached, SourceGenContext context, IXmlLineInfo? iXmlLineInfo)
 	{
-		ITypeSymbol? bpParentType = type;
+		var bpParentType = type;
 		//if the property assignment is attached one, like Grid.Row, update the localname and the bpParentType
 		attached = GetNameAndTypeRef(ref bpParentType, ns, ref localName, context, iXmlLineInfo);
 		var name = $"{localName}Property";
-		var bindablePropertyType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty");
-		return bpParentType?.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && IsBindablePropertyType(fi.Type, bindablePropertyType));
-	}
-
-	// BindableProperty<T> fields are BindableProperty fields too.
-	static bool IsBindablePropertyType(ITypeSymbol? type, INamedTypeSymbol? bindablePropertyType)
-	{
-		while (type is not null)
-		{
-			if (type.Equals(bindablePropertyType, SymbolEqualityComparer.Default))
-				return true;
-
-			type = type.BaseType;
-		}
-		return false;
+		return bpParentType.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && fi.Type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty"), SymbolEqualityComparer.Default));
 	}
 
 	/// <summary>
@@ -170,7 +156,7 @@ static partial class ITypeSymbolExtensions
 		return false;
 	}
 
-	static bool GetNameAndTypeRef(ref ITypeSymbol? elementType, string namespaceURI, ref string localname,
+	static bool GetNameAndTypeRef(ref ITypeSymbol elementType, string namespaceURI, ref string localname,
 		SourceGenContext context, IXmlLineInfo? lineInfo)
 	{
 		var dotIdx = localname.IndexOf('.');
@@ -178,7 +164,7 @@ static partial class ITypeSymbolExtensions
 		{
 			var typename = localname.Substring(0, dotIdx);
 			localname = localname.Substring(dotIdx + 1);
-			elementType = new XmlType(namespaceURI, typename, null).GetTypeSymbol(context, lineInfo);
+			elementType = new XmlType(namespaceURI, typename, null).GetTypeSymbol(context)!;
 			return true;
 		}
 		return false;

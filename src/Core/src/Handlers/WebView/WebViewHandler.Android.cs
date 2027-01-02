@@ -18,9 +18,6 @@ namespace Microsoft.Maui.Handlers
 		bool _firstRun = true;
 		WebViewCookieReconciler? _cookieReconciler;
 
-		internal int SourceVersion { get; private set; }
-		internal int NavigationVersion { get; private set; }
-
 		internal WebNavigationEvent _eventState;
 
 		protected internal string? UrlCanceled { get; set; }
@@ -79,9 +76,6 @@ namespace Microsoft.Maui.Handlers
 
 		public override void SetVirtualView(IView view)
 		{
-			if (!ReferenceEquals(((IElementHandler)this).VirtualView, view) && ((IElementHandler)this).PlatformView is MauiWebView platformView)
-				platformView.EndLayoutPageDeferral();
-
 			_firstRun = true;
 			base.SetVirtualView(view);
 			// At this time all the mappers were already called
@@ -91,8 +85,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(AWebView platformView)
 		{
-			ClearRequestHeaders();
-
+			_cookieReconciler = null;
 			// WebView.WebViewClient / WebView.WebChromeClient getters are only available on API 26+.
 			// On older API levels we fall back to the cached references we set in CreatePlatformView.
 			global::Android.Webkit.WebViewClient? currentWebViewClient = null;
@@ -109,7 +102,6 @@ namespace Microsoft.Maui.Handlers
 			if (platformView is MauiWebView mauiWebView)
 			{
 				mauiWebView.IsLoadingForLayout = false;
-				mauiWebView.EndLayoutPageDeferral();
 			}
 
 			platformView.SetWebViewClient(null!);
@@ -162,9 +154,6 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapSource(IWebViewHandler handler, IWebView webView)
 		{
-			if (handler is WebViewHandler webViewHandler)
-				++webViewHandler.SourceVersion;
-
 			ProcessSourceWhenReady(handler, webView);
 		}
 
@@ -196,17 +185,17 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
 		{
-			var platformView = handler.PlatformView;
 			if (handler is WebViewHandler w)
 				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
-			if (handler is not WebViewHandler reloader || !reloader.ReloadWithRequestHeaders())
-				platformView.UpdateReload(webView);
+			handler.PlatformView.UpdateReload(webView);
 
-			if (handler is WebViewHandler platformHandler &&
-				ReferenceEquals(((IElementHandler)platformHandler).PlatformView, platformView) &&
-				ReferenceEquals(((IElementHandler)platformHandler).VirtualView, webView) &&
-				platformView.IsAlive() && platformView.Url is { } url)
+			string? url = handler.PlatformView.Url?.ToString();
+
+			if (url == null)
+				return;
+
+			if (handler is WebViewHandler platformHandler)
 				platformHandler.SyncPlatformCookies(url);
 		}
 
@@ -226,66 +215,27 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		// Reload() of a page loaded with UrlWebViewSource.Headers, still on their origin: the request is sent again with
-		// them. A native reload drops them after a redirect. Loading the current URL again replaces its history entry.
-		bool ReloadWithRequestHeaders()
-		{
-			IElementHandler handler = this;
-			var view = handler.VirtualView;
-			if (handler.PlatformView is not AWebView platformView || platformView.Url is not { } url ||
-				RequestHeaders is not { } state || state.GetReloadHeaders(url) is not { } headers)
-				return false;
-
-			var sourceVersion = SourceVersion;
-			var navigationVersion = BeginNavigation();
-			if (NavigatingCanceled(url) || SourceVersion != sourceVersion || NavigationVersion != navigationVersion ||
-				!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, view) ||
-				!platformView.IsAlive())
-				return true;
-
-			state.BeginRequest(url, headers);
-			platformView.LoadUrl(url, new Dictionary<string, string>(headers));
-			return true;
-		}
-
 		protected internal bool NavigatingCanceled(string? url)
 			=> NavigatingCanceled(url, isSourceLoad: false);
 
 		internal bool NavigatingCanceled(string? url, bool isSourceLoad, bool checkLegacyCookieHeader = false)
 		{
-			IElementHandler handler = this;
-			if (handler.VirtualView is not IWebView virtualView || string.IsNullOrWhiteSpace(url))
+			if (VirtualView == null || string.IsNullOrWhiteSpace(url))
 				return true;
 
-			var platformView = handler.PlatformView as AWebView;
-			var navigationVersion = NavigationVersion;
-			SyncPlatformCookies(url);
-			bool cancel = virtualView.Navigating(CurrentNavigationEvent, url);
+			SyncPlatformCookies(url, isSourceLoad, checkLegacyCookieHeader);
+			bool cancel = VirtualView.Navigating(CurrentNavigationEvent, url);
 
-			if (handler.PlatformView is not AWebView currentPlatformView || !currentPlatformView.IsAlive())
+			// if the user disconnects from the handler we want to exit
+			if (!PlatformView.IsAlive())
 				return true;
 
-			if (!OwnsNavigation())
-				return cancel;
+			PlatformView?.UpdateCanGoBackForward(VirtualView);
 
-			platformView?.UpdateCanGoBackForward(virtualView);
-			if (OwnsNavigation())
-				UrlCanceled = cancel ? null : url;
+			UrlCanceled = cancel ? null : url;
 
 			return cancel;
-
-			bool OwnsNavigation() => ReferenceEquals(handler.PlatformView, platformView) &&
-				ReferenceEquals(handler.VirtualView, virtualView) && NavigationVersion == navigationVersion;
 		}
-
-		internal int BeginNavigation() => ++NavigationVersion;
-
-		internal bool IsCurrentSecondaryNavigation(IWebView view, int navigationVersion, int sourceVersion) =>
-			NavigationVersion == navigationVersion ||
-			// A single Source clear can start a synthetic layout page, not replace the secondary navigation.
-			(view.Source is null && SourceVersion == sourceVersion + 1 &&
-				NavigationVersion == navigationVersion + 1 &&
-				((IElementHandler)this).PlatformView is MauiWebView { IsLoadingForLayout: true });
 
 		static void ProcessSourceWhenReady(IWebViewHandler handler, IWebView webView)
 		{
@@ -294,53 +244,13 @@ namespace Microsoft.Maui.Handlers
 			if (platformHandler == null || platformHandler._firstRun)
 				return;
 
-			var platformView = handler.PlatformView;
-			// Clearing Source inside Navigating must not replace an otherwise accepted navigation.
-			if (webView.Source is null && platformView is MauiWebView pendingView && pendingView.DefersLayoutPage(webView))
-				return;
-
-			var webViewDelegate = platformView as IWebViewDelegate;
-			// A source can deliver no content, or a custom delegate can decline to load it.
-			// The built-in delegate versions its own loads; only the layout page starts here.
-			if (webView.Source is null &&
-				platformView is MauiWebView mauiWebView && mauiWebView.NeedsLayoutPage())
-			{
-				platformHandler.BeginNavigation();
-			}
-
-			platformView?.UpdateSource(webView, webViewDelegate);
+			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
+			handler.PlatformView?.UpdateSource(webView, webViewDelegate);
 		}
 
 		internal void SyncPlatformCookiesToVirtualView(string url) => SyncPlatformCookies(url);
 
-			if (myCookieJar == null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = GetCookiesFromPlatformStore(url);
-
-			if (retrieveCurrentWebCookies == null)
-				return;
-
-			foreach (Cookie cookie in cookies)
-			{
-				var platformCookie = retrieveCurrentWebCookies[cookie.Name];
-
-				if (platformCookie == null)
-					cookie.Expired = true;
-				else
-					cookie.Value = platformCookie.Value;
-			}
-
-			SyncPlatformCookies(url);
-		}
-
-		internal void SyncPlatformCookies(string url)
+		void SyncPlatformCookies(string url, bool isSourceLoad = false, bool checkLegacyCookieHeader = false)
 		{
 			var uri = CreateUriForCookies(url);
 
@@ -364,43 +274,8 @@ namespace Microsoft.Maui.Handlers
 			if (WebViewFeature.IsFeatureSupported(WebViewFeature.GetCookieInfo) &&
 				CookieManagerCompat.GetCookieInfo(cookieManager, uri.AbsoluteUri) is { } headers)
 			{
-				var cookie = cookies[i];
-				var cookieString = cookie.HttpOnly ? $"{cookie}; HttpOnly" : cookie.ToString();
-				cookieManager.SetCookie(cookie.Domain, cookieString);
-			}
-
-			foreach (Cookie cookie in retrieveCurrentWebCookies)
-			{
-				if (cookies[cookie.Name] != null)
-					continue;
-
-				var cookieString = $"{cookie.Name}=; max-age=0;expires=Sun, 31 Dec 2017 00:00:00 UTC";
-				cookieManager.SetCookie(cookie.Domain, cookieString);
-			}
-		}
-
-		void InitialCookiePreloadIfNecessary(string url)
-		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			if (!_loadedCookies.Add(uri.Host))
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies != null)
-			{
-				var existingCookies = GetCookiesFromPlatformStore(url);
-
-				if (existingCookies != null)
+				nativeCookies = new();
+				foreach (var header in headers)
 				{
 					if (WebViewCookieHeader.Parse(uri, header) is { } cookie)
 					{
@@ -478,7 +353,7 @@ namespace Microsoft.Maui.Handlers
 				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("A WebView cookie could not be imported into the managed cookie container.");
 		}
 
-		internal static Uri? CreateUriForCookies(string? url)
+		static Uri? CreateUriForCookies(string url)
 		{
 			if (url == null)
 				return null;

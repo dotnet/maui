@@ -459,12 +459,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			return shown;
 		}
 
-		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
+#pragma warning disable CA1422 // Validate platform compatibility
 			base.TraitCollectionDidChange(previousTraitCollection);
+#pragma warning restore CA1422 // Validate platform compatibility
 			// Make sure the control adheres to changes in UI theme
 			if (OperatingSystem.IsIOSVersionAtLeast(13) && previousTraitCollection?.UserInterfaceStyle != TraitCollection.UserInterfaceStyle)
 				UpdateBackgroundColor();
@@ -1461,7 +1460,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			List<ToolbarItem> _trackedToolbarItems = new List<ToolbarItem>();
 			readonly NativeElementRegistrationSet _nativeToolbarRegistrations = new NativeElementRegistrationSet();
 			bool _toolbarUpdatePending = false;
-			bool _fullToolbarUpdatePending;
 
 			public ParentingViewController(NavigationRenderer navigation)
 			{
@@ -1522,7 +1520,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 				base.ViewDidAppear(animated);
 
-				TabbedPage.OnNavigationChildAppeared(Child, this);
 				Appearing?.Invoke(this, EventArgs.Empty);
 			}
 
@@ -1848,9 +1845,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 			}
 
-			[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-			[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-			[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 			public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 			{
 				base.TraitCollectionDidChange(previousTraitCollection);
@@ -2105,29 +2099,25 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (menuButton is null)
 					return;
 
-				List<(ToolbarItem Item, UIMenuElement Action)> secondaries = null;
+				List<UIMenuElement> secondaries = null;
 
 				foreach (var item in _tracker.ToolbarItems)
 				{
-					if (item.IsVisible && item.Order == ToolbarItemOrder.Secondary)
-						(secondaries ??= []).Add((item, CreateSecondaryPlatformAction(item)));
+					if (item.Order == ToolbarItemOrder.Secondary)
+						(secondaries ??= []).Add(CreateSecondaryPlatformAction(item));
 				}
 
 				if (secondaries is not null)
-					menuButton.Menu = CreateSecondaryMenu(secondaries);
+					menuButton.Menu = UIMenu.Create(string.Empty, null, UIMenuIdentifier.Edit, UIMenuOptions.DisplayInline, secondaries.ToArray());
 			}
 
 			void OnToolbarItemPropertyChanged(object sender, PropertyChangedEventArgs e)
 			{
 				var item = sender as ToolbarItem;
-				var visibilityChanged = e.PropertyName == ToolbarItem.IsVisibleProperty.PropertyName;
-				var groupChanged = e.PropertyName == ToolbarItem.GroupProperty.PropertyName &&
-					item is { IsVisible: true, Order: ToolbarItemOrder.Secondary };
-				var isRelevantProperty = visibilityChanged || groupChanged ||
-					(item is { IsVisible: true } &&
-						(e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
-						 e.PropertyName == MenuItem.TextProperty.PropertyName ||
-						 e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName));
+				var isRelevantProperty =
+					e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
+					e.PropertyName == MenuItem.TextProperty.PropertyName ||
+					e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName;
 
 				if (item is null || !isRelevantProperty)
 					return;
@@ -2138,26 +2128,19 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return;
 				}
 
-				// Visibility changes can add or remove the overflow button itself.
-				_fullToolbarUpdatePending |= visibilityChanged || groupChanged || item.Order != ToolbarItemOrder.Secondary;
+				// Throttle updates to prevent excessive rebuilding when multiple properties change rapidly
 				if (!_toolbarUpdatePending)
 				{
 					_toolbarUpdatePending = true;
 					BeginInvokeOnMainThread(() =>
 					{
 						_toolbarUpdatePending = false;
-						var fullUpdate = _fullToolbarUpdatePending;
-						_fullToolbarUpdatePending = false;
-						if (!_disposed && Child is not null)
+						if (!_disposed)
 						{
-							if (fullUpdate)
-							{
-								UpdateToolbarItems();
-							}
-							else
-							{
+							if (item.Order == ToolbarItemOrder.Secondary)
 								UpdateSecondaryMenuOnly();
-							}
+							else
+								UpdateToolbarItems();
 						}
 					});
 				}
@@ -2232,7 +2215,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 
 				List<UIBarButtonItem> primaries = null;
-				List<(ToolbarItem Item, UIMenuElement Action)> secondaries = null;
+				List<UIMenuElement> secondaries = null;
 				var toolbarItems = _tracker.ToolbarItems;
 
 				// Subscribe to property changes for all current toolbar items
@@ -2240,15 +2223,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 					item.PropertyChanged += OnToolbarItemPropertyChanged;
 					_trackedToolbarItems.Add(item);
-					if (!item.IsVisible)
-					{
-						continue;
-					}
 
 					if (item.Order == ToolbarItemOrder.Secondary)
 					{
 						var secondaryItem = item.ToSecondarySubToolbarItem().PlatformAction;
-						(secondaries ??= []).Add((item, secondaryItem));
+						(secondaries ??= []).Add(secondaryItem);
 						_nativeToolbarRegistrations.Register(
 							item,
 							secondaryItem,
@@ -2287,7 +2266,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						secondaryIcon = UIImage.GetSystemImage("ellipsis.circle");
 					}
 
-					var menu = CreateSecondaryMenu(secondaries);
+					var menu = UIMenu.Create(string.Empty, null, UIMenuIdentifier.Edit, UIMenuOptions.DisplayInline, secondaries.ToArray());
 					var menuButton = new UIBarButtonItem(secondaryIcon, menu)
 					{
 						AccessibilityIdentifier = "SecondaryToolbarMenuButton"

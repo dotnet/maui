@@ -151,7 +151,7 @@ sealed class ItemsViewAccessibilityHelper
             return;
         }
 
-        _itemsView.BringItemIntoView(targetIndex, new BringIntoViewOptions
+        _itemsView.StartBringItemIntoView(targetIndex, new BringIntoViewOptions
         {
             AnimationDesired = false,
             VerticalAlignmentRatio = 0,

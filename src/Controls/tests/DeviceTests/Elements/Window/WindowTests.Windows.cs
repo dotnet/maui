@@ -18,6 +18,60 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WindowTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task NativeTitleBarDoesNotReserveACustomTitleBarRow()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new NavigationPage(new ContentPage()), async handler =>
+			{
+				var appWindow = handler.PlatformView.GetAppWindow();
+				var root = GetWindowRootView(handler);
+				Assert.True(root.AppTitleBarActualHeight > 0);
+				appWindow.TitleBar.ExtendsContentIntoTitleBar = false;
+				await AssertEventually(() => root.WindowTitleBarContentControlVisibility == Microsoft.UI.Xaml.Visibility.Collapsed &&
+					root.WindowTitleBarContentControlMinHeight == 0 && GetPlatformToolbar(handler).GetLocationOnScreen()?.Y == 0,
+					message: "The native title bar must not leave a second custom title bar row.");
+				appWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+				await AssertEventually(() => root.AppTitleBarActualHeight > 0,
+					message: "Returning to a custom title bar must restore its row.");
+			});
+		}
+
+		[Fact]
+		public async Task ResizingKeepsAnAppHiddenTitleBarHidden()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new NavigationPage(new ContentPage()), async handler =>
+			{
+				var appWindow = handler.PlatformView.GetAppWindow();
+				if (appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized } presenter)
+					presenter.Restore();
+
+				var root = GetWindowRootView(handler);
+				var rootManager = handler.MauiContext.GetNavigationRootManager();
+				rootManager.SetTitleBarVisibility(false);
+				Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, root.WindowTitleBarContentControlVisibility);
+
+				var resized = new TaskCompletionSource();
+				void OnSizeChanged(object sender, Microsoft.UI.Xaml.WindowSizeChangedEventArgs e) => resized.TrySetResult();
+				handler.PlatformView.SizeChanged += OnSizeChanged;
+				var size = appWindow.Size;
+				try
+				{
+					appWindow.Resize(new global::Windows.Graphics.SizeInt32(size.Width - 100, size.Height - 100));
+					await resized.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await Task.Yield();
+					Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, root.WindowTitleBarContentControlVisibility);
+				}
+				finally
+				{
+					handler.PlatformView.SizeChanged -= OnSizeChanged;
+					appWindow.Resize(size);
+					rootManager.SetTitleBarVisibility(true);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -127,28 +181,18 @@ namespace Microsoft.Maui.DeviceTests
 
 			var mainPage = new NavigationPage(new ContentPage());
 
-			await CreateHandlerAndAddToWindow<IWindowHandler>(mainPage, async (handler) =>
+			await CreateHandlerAndAddToWindow<IWindowHandler>(mainPage, (handler) =>
 			{
 				var windowRootViewContainer = (WPanel)handler.PlatformView.Content;
-				// Release builds can disable the window's built-in diagnostics overlay.
-				var diagnostics = new VisualDiagnosticsOverlay(mainPage.Window);
-				try
-				{
-					Assert.True(diagnostics.Initialize());
-					var overlayView = Assert.IsType<W2DGraphicsView>(diagnostics.GraphicsView);
-					Assert.Empty(windowRootViewContainer.Children.OfType<W2DGraphicsView>());
-					Assert.Null(overlayView.Content);
+				var overlayView =
+					windowRootViewContainer
+						.Children
+						.OfType<W2DGraphicsView>()
+						.SingleOrDefault();
 
-					Assert.True(diagnostics.AddAdorner(mainPage, false));
-					Assert.Same(overlayView, Assert.Single(windowRootViewContainer.Children.OfType<W2DGraphicsView>()));
-					Assert.Same(overlayView, windowRootViewContainer.Children.Last());
-					await AssertEventually(() => overlayView.Content is Microsoft.UI.Xaml.FrameworkElement { IsLoaded: true });
-				}
-				finally
-				{
-					diagnostics.RemoveAdorners();
-					diagnostics.Deinitialize();
-				}
+				Assert.NotNull(overlayView);
+				Assert.Equal(overlayView, windowRootViewContainer.Children.Last());
+				return Task.CompletedTask;
 			});
 		}
 

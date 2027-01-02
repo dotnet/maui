@@ -22,7 +22,7 @@
 
 		public double StrokeThickness { get; set; }
 
-		public CornerRadius CornerRadius { get; set; }
+		public int CornerRadius { get; set; }
 
 		public Size CrossPlatformArrange(Rect bounds)
 		{

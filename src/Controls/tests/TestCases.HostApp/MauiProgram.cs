@@ -60,7 +60,7 @@ namespace Maui.Controls.Sample
 				.Issue38361RegisterServices()
 				.Issue34392AddHandlers();
 
-#if IOS || MACCATALYST || WINDOWS
+#if IOS || MACCATALYST
 			appBuilder.ConfigureCollectionViewHandlers();
 #endif
 
