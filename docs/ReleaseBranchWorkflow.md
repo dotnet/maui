@@ -407,16 +407,6 @@ the existing publishing and Maestro configuration must be preserved and verified
 The readiness feed check continues measuring `ci.inflight`, not a fresh
 `ci.main` build.
 
-Candidate and inflight lanes must keep `StabilizePackageVersion` set to `false`
-in `eng/Versions.props`; only `release/*-srN` branches are stabilized, at cut. A
-stabilized lane builds stable nightlies (for example `11.0.30`), which Arcade
-publishes only to isolated `darc-pub-dotnet-maui-<sha>` feeds, so no
-`ci.inflight` nightly reaches the dogfood feed. This usually leaks in through a
-fix branched from a release branch and then retargeted to a lane. The **Release
-lane versioning** check (`.github/workflows/release-lane-versioning.yml`) runs on
-PRs into `candidate/**` and `inflight/**`, including retargets, and fails when
-the merge would change `StabilizePackageVersion` to `true`.
-
 Before switching `nightlyMode` to `versioned` or `candidate`, deploy the schedule/selection,
 signing, and branding changes to the mirrored legacy and active versioned
 branches. Verify that the internal mirror has the exact selected public commit,
@@ -549,8 +539,7 @@ not squash/rebase, so the exact prepared child remains an ancestor of `net11`.
 Force-pushing or rebasing `net11` breaks that ancestry for every unpublished
 lane: the publication reconciler fails until its prepared commit is an ancestor
 of `net11` again.
-The resulting `net11` push wakes reconciliation, which revalidates that ancestry
-and resumes the same receipt.
+The merged-PR trigger then revalidates that ancestry and resumes the same receipt.
 If the normalization PR is squash- or rebase-merged anyway, the runner warns,
 ignores that merge and opens a replacement draft PR from the same pinned head
 (its diff may be empty because the tree already landed). Merging the replacement
@@ -624,30 +613,22 @@ draft PRs were removed after preserving the evidence.
 
 ### Signed build and approval-ready publication preparation
 
-**Release tracking PRs** wakes on completion of **Forward servicing fixes**
-for a push to `net11`. It uses default-branch code to re-discover the approved
-candidate or normalization merge, with a zero-input **Run workflow** option for
-manual activation. Internal signed-build work remains in Azure DevOps. Staging, reviewed CI
+The proposed activation point is a GitHub Action after a reviewed candidate
+merge into `net11`, with a zero-input **Run workflow** option for manual
+activation. Internal signed-build work remains in Azure DevOps. Staging, reviewed CI
 housekeeping, next lanes and state-PR preparation do not require a real release cut.
-An hourly reconciliation provides a fallback if the push signal is missed.
-The independent **Watch release candidate rollover** workflow checks completed
-tracking runs and sweeps hourly, without waiting for signing. It opens or updates
-one GitHub issue per candidate merge with the evidence and recovery steps when
-reconciliation fails, stalls, or never stages the candidate. A staged candidate
-waiting for reviewed normalization is not a failure. If GitHub Actions itself is
-unavailable, reporting resumes when it can run again; maintainers can then also
-run the watchdog manually from `main`.
-The **Prepare signed release publication** workflow follows completion, polls
-hourly, and wakes on real release-branch creation. The hourly sweep also discovers
-reviewed staging merges; signing still waits for the manual cut. The sweep
-inventories all retained receipts for the configured band, not just `currentSr`.
-A lane is `published` when a stable, non-draft GitHub Release tags the live
-release head, the tag matches that commit's `eng/Versions.props`, and the tree
-matches the receipt's reviewed servicing merge. For an older cycle, a tag
-that still proves the reviewed tree is enough to retire that receipt as
-`published-cut-release-head-moved`. This does not certify the current branch
-head or an unshipped hotfix. Neither status signs or dispatches again, and a
-superseding candidate with a different reviewed tree still needs its own proof.
+The **Prepare signed release publication** workflow follows completion and polls
+hourly, and wakes on merged staging servicing PRs and real release-branch creation.
+It inventories all retained receipts for the configured band, not just `currentSr`.
+A lane is reported as `published` and skipped when a stable, non-draft GitHub
+Release for that SR is tagged at the exact live release head, that commit's
+`eng/Versions.props` matches the tag, and its tree is identical to the reviewed
+servicing merge of the lane's current receipt generation. That check runs only
+after servicing preparation, so a superseding candidate generation still gets
+its own servicing PR and is never reported as published while the release
+branch holds older content. Nothing is signed, dispatched or re-verified
+against later integration history for a published lane. A hotfix that moves the
+release head is not covered until its own release is published.
 Its trusted job automatically prepares the separate servicing/stable PR against
 `automation/release/<band>-srN` before a real release exists. An old actual
 release ref does not block this preparation and is never adopted as approval.
