@@ -538,6 +538,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task EnablingLoopThenChangingPositionCentersNewSelectionAndAllowsBackwardWrap()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				carouselView.Loop = true;
+				carouselView.Position = 1;
+
+				await AssertEventually(() => GetCenteredPhysicalPosition(handler, scrollViewer, 1) >= items.Length);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Same(items[1], carouselView.CurrentItem);
+
+				var index = GetCenteredPhysicalPosition(handler, scrollViewer, 1);
+				var itemWidth = GetItemLength(GetItemContainer(handler, index), ItemsLayoutOrientation.Horizontal);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset - itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 0);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset - itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -29,6 +29,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		LoopableCollectionView _loopableCollectionView;
 		(object Previous, object Rebuilt) _loopRebuiltSelection;
+		bool _needsLoopCentering;
+		bool _loopCenteringQueued;
+		Microsoft.UI.Dispatching.DispatcherQueueHandler _centerLoopAfterSourceReset;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
@@ -118,6 +121,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopableCollectionView?.CleanUp();
 			_loopableCollectionView = null;
 			_loopRebuiltSelection = default;
+			_needsLoopCentering = false;
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			InitialPositionSet = false;
@@ -248,6 +252,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_loopableCollectionView?.CleanUp();
 			_loopRebuiltSelection = default;
+			_needsLoopCentering = false;
 			_loopableCollectionView = new LoopableCollectionView(base.GetCollectionView(collectionViewSource));
 
 			if (Element is CarouselView cv && cv.Loop)
@@ -517,6 +522,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				currentItem = rebuiltItem;
 			}
 
+			if (source.IsLoopingEnabled)
+			{
+				_needsLoopCentering = true;
+				QueueLoopCentering();
+				return;
+			}
+
 			// Restore after any first-item scroll queued by the native source reset.
 			if (!list.DispatcherQueue.TryEnqueue(() => RestorePosition()))
 				RestorePosition();
@@ -534,19 +546,51 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					|| !ReferenceEquals(source[position], item))
 					return;
 
-				var previousCenterMode = source.CenterMode;
-				try
-				{
-					source.CenterMode = source.IsLoopingEnabled;
-					list.ScrollIntoView(item, source.IsLoopingEnabled
-						? ScrollIntoViewAlignment.Default
-						: ScrollIntoViewAlignment.Leading);
-					InitialPositionSet = true;
-				}
-				finally
-				{
-					source.CenterMode = previousCenterMode;
-				}
+				list.ScrollIntoView(item, ScrollIntoViewAlignment.Leading);
+				InitialPositionSet = true;
+			}
+		}
+
+		void QueueLoopCentering()
+		{
+			if (!_needsLoopCentering || _loopCenteringQueued)
+				return;
+
+			_loopCenteringQueued = true;
+			_centerLoopAfterSourceReset ??= CenterLoopAfterSourceReset;
+			if (!ListViewBase.DispatcherQueue.TryEnqueue(_centerLoopAfterSourceReset))
+				CenterLoopAfterSourceReset();
+		}
+
+		void CenterLoopAfterSourceReset()
+		{
+			_loopCenteringQueued = false;
+			if (!_needsLoopCentering
+				|| ((IElementHandler)this).VirtualView is not CarouselView carousel
+				|| _loopableCollectionView is not { IsLoopingEnabled: true, RealCount: > 0 } source
+				|| CollectionViewSource is null)
+				return;
+
+			// Selection may have changed after the toggle but before the dispatcher runs.
+			var position = carousel.CurrentItem is { } currentItem ? GetItemPositionInCarousel(currentItem) : -1;
+			_loopRebuiltSelection = default;
+			if (position < 0)
+				position = carousel.Position;
+
+			if (position < 0 || position >= source.RealCount)
+				return;
+
+			_needsLoopCentering = false;
+			var previousCenterMode = source.CenterMode;
+			try
+			{
+				source.CenterMode = true;
+				ListViewBase.ScrollIntoView(source[position], ScrollIntoViewAlignment.Default);
+				InitialPositionSet = true;
+			}
+			finally
+			{
+				source.CenterMode = previousCenterMode;
 			}
 		}
 
@@ -920,7 +964,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void SetPositionFromScroll(int physicalPosition)
 		{
-			if (physicalPosition == -1)
+			if (physicalPosition == -1 || _loopCenteringQueued && _needsLoopCentering)
 			{
 				return;
 			}
