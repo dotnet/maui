@@ -396,8 +396,10 @@
 	<!-- * Java JDK Provisioning                   -->
 	<!-- ******************************************** -->
 	<Target Name="ProvisionJdk" DependsOnTargets="DetectJdkVersion">
+		<!-- A stalled download never exits; time it out so the pipeline step can retry. -->
 		<Exec
 			Command="dotnet maui android jdk install --version $(_AndroidJdkMajorVersion) --path &quot;$(_AndroidJdkInstallPath)&quot; --ci"
+			Timeout="600000"
 			Condition=" '$(_AndroidJdkRequiresProvisioning)' == 'True' " />
 
 		<!-- Re-detect because archive layouts can place the JDK home below the requested install path. -->
