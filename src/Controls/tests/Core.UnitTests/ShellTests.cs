@@ -20,6 +20,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class ShellTests : ShellTestBase
 	{
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ImplicitSectionTracksShellContentIsEnabled(bool initiallyEnabled)
+		{
+			var content = new ShellContent { IsEnabled = initiallyEnabled };
+			var tabBar = new TabBar { Items = { content } };
+			var section = Assert.Single(tabBar.Items);
+
+			Assert.Equal(initiallyEnabled, section.IsEnabled);
+
+			content.IsEnabled = !initiallyEnabled;
+			Assert.Equal(!initiallyEnabled, section.IsEnabled);
+
+			content.IsEnabled = initiallyEnabled;
+			Assert.Equal(initiallyEnabled, section.IsEnabled);
+		}
+
+		[Fact]
+		public void ExplicitTabKeepsItsOwnEnabledState()
+		{
+			var content = new ShellContent();
+			var tab = new Tab { Items = { content } };
+
+			content.IsEnabled = false;
+
+			Assert.True(tab.IsEnabled);
+		}
+
 		[Fact]
 		public void DefaultState()
 		{
@@ -29,43 +58,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void SearchHandlerAttachedPropertyTransfersBindingContext()
+		public void RemovedShellContentDetachesWhenItsOriginalPageDisables()
 		{
-			var context = new object();
-			var page = new ContentPage { BindingContext = context };
-			var first = new TestSearchHandler();
-			var second = new TestSearchHandler();
+			var page = new ContentPage { IsPlatformEnabled = true };
+			var content = new ShellContent { Content = page };
+			var section = new ShellSection { Items = { content } };
 
-			Shell.SetSearchHandler(page, first);
-			Assert.Same(first, Shell.GetSearchHandler(page));
-			Assert.Same(context, first.BindingContext);
+			Assert.True(section.Items.Remove(content));
+			Assert.Same(section, content.Parent);
+			content.Content = null;
+			Assert.Null(((IShellContentController)content).Page);
 
-			page.SetValue(Shell.SearchHandlerProperty, second);
-			Assert.Same(second, Shell.GetSearchHandler(page));
-			Assert.Null(first.BindingContext);
-			Assert.Same(context, second.BindingContext);
+			page.IsPlatformEnabled = false;
 
-			Shell.SetSearchHandler(page, null);
-			Assert.Null(Shell.GetSearchHandler(page));
-			Assert.Null(second.BindingContext);
-		}
-
-		[Fact]
-		public void SearchHandlerAttachedPropertyRejectsOtherControllers()
-		{
-			var page = new ContentPage();
-			var handler = new SearchHandler();
-			Shell.SetSearchHandler(page, handler);
-
-			var otherController = Substitute.For<ISearchHandlerController>();
-			Assert.False(Shell.SearchHandlerProperty.ValidateValue(page, otherController));
-			page.SetValue(Shell.SearchHandlerProperty, otherController);
-
-			Assert.Same(handler, Shell.GetSearchHandler(page));
-		}
-
-		class TestSearchHandler : SearchHandler
-		{
+			Assert.Null(content.Parent);
 		}
 
 		[Fact]
@@ -2324,6 +2330,87 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shellContent.Route = route; // Should not throw - same element, same route
 			Assert.Equal(route, shellContent.Route);
 	}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ImplicitShellSectionFollowsIsEnabledOfItsShellContent(bool isDisabledAtRuntime)
+		{
+			var shellContent = new ShellContent { IsEnabled = isDisabledAtRuntime };
+			var tabBar = new TabBar { Items = { shellContent } };
+
+			shellContent.IsEnabled = false;
+
+			Assert.False(tabBar.Items[0].IsEnabled);
+		}
+
+		[Fact]
+		public void ImplicitShellSectionKeepsStyledIsEnabledOverContentFallback()
+		{
+			var content = new ShellContent();
+			var tabBar = new TabBar { Items = { content } };
+			var section = tabBar.Items[0];
+
+			section.Style = new Style(typeof(ShellSection))
+			{
+				Setters = { new Setter { Property = BaseShellItem.IsEnabledProperty, Value = false } }
+			};
+
+			Assert.True(content.IsEnabled);
+			Assert.False(section.IsEnabled);
+
+			content.IsEnabled = false;
+			content.IsEnabled = true;
+			Assert.False(section.IsEnabled);
+
+			section.Style = null;
+			Assert.True(section.IsEnabled);
+
+			content.IsEnabled = false;
+			Assert.False(section.IsEnabled);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ImplicitShellSectionFollowsTheShellContentThatReplacesItsFirst(bool isClearedFirst)
+		{
+			var original = new ShellContent { Title = "Old", Icon = "old.png", FlyoutIcon = "oldflyout.png", IsEnabled = false, BadgeText = "1", BadgeColor = Colors.Red, BadgeTextColor = Colors.White };
+			var replacement = new ShellContent { Title = "New", Icon = "new.png", FlyoutIcon = "newflyout.png", BadgeText = "2", BadgeColor = Colors.Green, BadgeTextColor = Colors.Yellow };
+			var tabBar = new TabBar { Items = { original } };
+			var section = tabBar.Items[0];
+
+			if (isClearedFirst)
+			{
+				section.Items.Clear();
+				section.Items.Add(replacement);
+			}
+			else
+			{
+				section.Items.Add(replacement);
+				section.Items.Remove(original);
+			}
+
+			AssertSectionHasValuesOfReplacement();
+
+			replacement.Title = "Newer";
+			replacement.BadgeText = "3";
+			original.Title = "Older";
+			original.BadgeText = "4";
+
+			AssertSectionHasValuesOfReplacement();
+
+			void AssertSectionHasValuesOfReplacement()
+			{
+				Assert.Equal(replacement.Title, section.Title);
+				Assert.Equal(replacement.Icon, section.Icon);
+				Assert.Equal(replacement.FlyoutIcon, section.FlyoutIcon);
+				Assert.Equal(replacement.IsEnabled, section.IsEnabled);
+				Assert.Equal(replacement.BadgeText, section.BadgeText);
+				Assert.Equal(replacement.BadgeColor, section.BadgeColor);
+				Assert.Equal(replacement.BadgeTextColor, section.BadgeTextColor);
+			}
+		}
 
 		// Regression test for https://github.com/dotnet/maui/issues/37217
 		// Assigning the same long-lived Page to many transient ShellContent instances must not

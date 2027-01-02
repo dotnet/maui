@@ -1,6 +1,5 @@
 #nullable disable
 using System;
-using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,58 +19,6 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		internal static void PropagatePropertyChanged(string propertyName, Element element, IReadOnlyList<IVisualTreeElement> children)
-		{
-			PropagatePropertyChangedToElement(propertyName, element);
-
-			// Propagation can mutate the children, so iterate a snapshot. Avoid allocating one for
-			// the common zero/one child cases and use a cleared pooled buffer otherwise.
-			var count = children.Count;
-			if (count == 0)
-				return;
-
-			if (count == 1)
-			{
-				if (children[0] is IPropertyPropagationController single)
-					single.PropagatePropertyChanged(propertyName);
-				return;
-			}
-
-			var snapshot = ArrayPool<IVisualTreeElement>.Shared.Rent(count);
-			try
-			{
-				for (int i = 0; i < count; i++)
-					snapshot[i] = children[i];
-
-				PropagatePropertyChangedToSnapshot(propertyName, snapshot, count);
-			}
-			finally
-			{
-				ArrayPool<IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
-			}
-		}
-
-		/// <summary>
-		/// Like <see cref="PropagatePropertyChanged(string, Element, IReadOnlyList{IVisualTreeElement})"/>, but the
-		/// caller provides a snapshot of the children taken before the element itself is updated.
-		/// </summary>
-		internal static void PropagatePropertyChanged(string propertyName, Element element, IVisualTreeElement[] childrenSnapshot, int count)
-		{
-			PropagatePropertyChangedToElement(propertyName, element);
-			PropagatePropertyChangedToSnapshot(propertyName, childrenSnapshot, count);
-		}
-
-		static void PropagatePropertyChangedToSnapshot(string propertyName, IVisualTreeElement[] snapshot, int count)
-		{
-			for (int i = 0; i < count; i++)
-			{
-				if (snapshot[i] is IPropertyPropagationController view)
-				{
-					view.PropagatePropertyChanged(propertyName);
-				}
-			}
-		}
-
-		static void PropagatePropertyChangedToElement(string propertyName, Element element)
 		{
 			if (propertyName == null || propertyName == VisualElement.FlowDirectionProperty.PropertyName)
 				SetFlowDirectionFromParent(element);
@@ -93,6 +40,14 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (propertyName == null || propertyName == Shell.NavBarVisibilityAnimationEnabledProperty.PropertyName)
 				BaseShellItem.PropagateFromParent(Shell.NavBarVisibilityAnimationEnabledProperty, element);
+
+			foreach (var child in children.ToArray())
+			{
+				if (child is IPropertyPropagationController view)
+				{
+					view.PropagatePropertyChanged(propertyName);
+				}
+			}
 		}
 
 		/// <param name="propertyName">The propertyName parameter.</param>

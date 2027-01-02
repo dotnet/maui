@@ -20,23 +20,16 @@ namespace Microsoft.Maui.Handlers
 		[System.Runtime.Versioning.SupportedOSPlatform("ios13.0")]
 		public static void MapContextFlyout(IViewHandler handler, IView view)
 		{
-			if (handler.PlatformView is PlatformView uiView &&
-				(OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)))
-				MauiContextFlyoutPopover.Remove(uiView);
-
-			// Before context flyouts on iOS, they only worked on Mac Catalyst
-			if (!OperatingSystem.IsMacCatalyst() && !RuntimeFeature.AreMobileContextFlyoutsEnabled)
-				return;
-
+#if MACCATALYST
 			if (view is IContextFlyoutElement contextFlyoutContainer)
 			{
-				// Views without a context flyout never get an interaction, so there is nothing to remove
-				if (handler.IsConnectingHandler() && contextFlyoutContainer.ContextFlyout is null)
-					return;
-
 				MapContextFlyout(handler, contextFlyoutContainer);
 			}
+#endif
 		}
+
+#if MACCATALYST
+		static readonly ConditionalWeakTable<PlatformView, MauiUIContextMenuInteraction> s_contextMenuInteractions = new();
 
 		[System.Runtime.Versioning.SupportedOSPlatform("ios13.0")]
 		internal static void MapContextFlyout(IElementHandler handler, IContextFlyoutElement contextFlyoutContainer)
@@ -45,7 +38,11 @@ namespace Microsoft.Maui.Handlers
 
 			if (handler.PlatformView is PlatformView uiView)
 			{
-				var currentInteraction = GetContextMenuInteraction(uiView);
+				if (s_contextMenuInteractions.TryGetValue(uiView, out var currentInteraction) && currentInteraction.View != uiView)
+				{
+					s_contextMenuInteractions.Remove(uiView);
+					currentInteraction = null;
+				}
 
 				if (contextFlyoutContainer.ContextFlyout != null)
 				{
@@ -63,35 +60,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 		}
-
-		[System.Runtime.Versioning.SupportedOSPlatform("ios13.0")]
-		static MauiUIContextMenuInteraction? GetContextMenuInteraction(PlatformView uiView)
-		{
-			foreach (var interaction in uiView.Interactions)
-			{
-				if (interaction is MauiUIContextMenuInteraction menuInteraction)
-					return menuInteraction;
-			}
-
-			return null;
-		}
-
-		partial void DisconnectingHandler(PlatformView platformView)
-		{
-			if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
-				MauiContextFlyoutPopover.Remove(platformView);
-
-			if (VirtualView is not IContextFlyoutElement { ContextFlyout: { } contextFlyout })
-				return;
-
-			if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13))
-			{
-				if (GetContextMenuInteraction(platformView) is { } interaction)
-					platformView.RemoveInteraction(interaction);
-			}
-
-			contextFlyout.Handler?.DisconnectHandler();
-		}
+#endif
 
 		static partial void MappingFrame(IViewHandler handler, IView view)
 		{

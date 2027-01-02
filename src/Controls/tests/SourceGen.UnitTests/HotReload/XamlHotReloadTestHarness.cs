@@ -365,8 +365,7 @@ internal sealed class XamlHotReloadTestHarness : IDisposable
 				EnableIncrementalHotReload: true,
 				EnableDiagnostics: options.EnableDiagnostics,
 				EnablePreviewFeatures: options.EnablePreviewFeatures,
-				LazyRD: options.LazyRD,
-				TrimmableStyles: options.TrimmableStyles);
+				LazyRD: options.LazyRD);
 			files.Add(document.Key, new XamlHotReloadAdditionalFile(options, file));
 		}
 
@@ -534,8 +533,7 @@ internal sealed record XamlHotReloadDocument(
 	string? NoWarn = null,
 	bool EnableDiagnostics = true,
 	bool EnablePreviewFeatures = false,
-	bool? LazyRD = null,
-	string? TrimmableStyles = null);
+	bool? LazyRD = null);
 
 internal sealed record XamlHotReloadSourceVersion(
 	string Xaml,

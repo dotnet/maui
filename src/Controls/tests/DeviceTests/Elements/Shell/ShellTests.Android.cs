@@ -1,10 +1,9 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Content.Res;
 using Android.Views;
-using Android.Views.Inspectors;
+using Android.Views.Animations;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -27,6 +26,10 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AAnimation = Android.Views.Animations.Animation;
+using AColorDrawable = Android.Graphics.Drawables.ColorDrawable;
+using AFragment = AndroidX.Fragment.App.Fragment;
+using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
 using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 using System.IO;
@@ -275,189 +278,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
-		void SetupLateFocusableLabelBuilder() =>
-			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
-				mapper.AppendToMapping(nameof(ILabel.Text), (handler, label) =>
-				{
-					var focusable = !string.IsNullOrEmpty(label.Text);
-					handler.PlatformView.Focusable = focusable;
-					handler.PlatformView.FocusableInTouchMode = focusable;
-				});
-				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
-			}));
-
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper(bool initiallyFocusable)
-		{
-			SetupLateFocusableLabelBuilder();
-
-			var entry = new Entry();
-			var page = new ContentPage { Content = entry };
-			var titleView = new Label
-			{
-				Text = initiallyFocusable ? "Title" : string.Empty,
-				IsTextSelectable = false
-			};
-			Shell.SetTitleView(page, titleView);
-
-			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
-			{
-				Items = { new ShellContent { Content = page } }
-			}));
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
-					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
-
-				var platformView = titleView.ToPlatform();
-				Assert.Empty(titleView.GestureRecognizers);
-				Assert.Equal(initiallyFocusable, platformView.Focusable);
-				Assert.Equal(initiallyFocusable, platformView.FocusableInTouchMode);
-
-				Assert.True(entry.ToPlatform().RequestFocus());
-				await AssertEventually(() => entry.IsFocused && !titleView.IsFocused);
-
-				var focusedCount = 0;
-				titleView.Focused += (_, _) => focusedCount++;
-				if (!initiallyFocusable)
-					titleView.Text = "Title";
-
-				Assert.True(platformView.Focusable);
-				Assert.True(platformView.FocusableInTouchMode);
-				Assert.True(platformView.RequestFocus());
-				await AssertEventually(() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused);
-				Assert.Equal(1, focusedCount);
-			});
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NativeFocusTracksShellFlyoutHeaderAndFooter(bool footer)
-		{
-			SetupLateFocusableLabelBuilder();
-
-			var entry = new Entry();
-			var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
-			var shell = await CreateShellAsync(shell =>
-			{
-				shell.CurrentItem = new FlyoutItem { Items = { new ContentPage { Content = entry } }, Title = "Flyout item" };
-				shell.FlyoutBehavior = FlyoutBehavior.Locked;
-				if (footer)
-					shell.FlyoutFooter = label;
-				else
-					shell.FlyoutHeader = label;
-			});
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow &&
-					label.Handler is not null && label.ToPlatform().IsAttachedToWindow);
-
-				var nativeEntry = entry.ToPlatform();
-				var nativeLabel = label.ToPlatform();
-				Assert.False(nativeLabel.Focusable);
-				Assert.True(nativeEntry.RequestFocus());
-				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused);
-
-				var focusedCount = 0;
-				var unfocusedCount = 0;
-				label.Focused += (_, _) => focusedCount++;
-				label.Unfocused += (_, _) => unfocusedCount++;
-				label.Text = "Flyout decoration";
-
-				Assert.True(nativeLabel.FocusableInTouchMode);
-				Assert.True(nativeLabel.RequestFocus());
-				await AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
-				Assert.Equal(1, focusedCount);
-				Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
-				Assert.Same(label, nativeLabel.GetVisualTreeElement(searchAncestors: false));
-
-				Assert.True(nativeEntry.RequestFocus());
-				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused && !label.IsFocused);
-				Assert.Equal(1, unfocusedCount);
-			});
-		}
-
-		[Fact]
-		public async Task NativeFocusTracksSelectableShellTitleView()
-		{
-			SetupBuilder();
-
-			var page = new ContentPage();
-			var titleView = new Label { Text = "Title", IsTextSelectable = true };
-			Shell.SetTitleView(page, titleView);
-
-			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
-			{
-				Items = { new ShellContent { Content = page } }
-			}));
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow);
-
-				var platformView = titleView.ToPlatform();
-				platformView.ClearFocus();
-				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
-				Assert.True(platformView.RequestFocus());
-				await AssertEventually(() => platformView.HasFocus);
-				await AssertEventually(() => titleView.IsFocused);
-			});
-		}
-
-		[Fact]
-		public async Task NativeFocusTracksLateGestureShellTitleView()
-		{
-			SetupBuilder();
-
-			var page = new ContentPage();
-			var entry = new Entry();
-			page.Content = entry;
-			var titleView = new Label { Text = "Title" };
-			Shell.SetTitleView(page, titleView);
-
-			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
-			{
-				Items = { new ShellContent { Content = page } }
-			}));
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
-					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
-
-				var platformView = titleView.ToPlatform();
-				Assert.False(platformView.Focusable);
-				Assert.False(PlatformFocusTracker.IsRemembered(platformView));
-				platformView.ClearFocus();
-				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
-				Assert.True(entry.ToPlatform().RequestFocus());
-				await AssertEventually(() => entry.IsFocused);
-
-				titleView.GestureRecognizers.Add(new LongPressGestureRecognizer());
-
-				await AssertEventually(
-					() => platformView.Focusable,
-					message: "The late-added gesture did not make the title view focusable");
-				Assert.True(PlatformFocusTracker.IsRemembered(platformView));
-				platformView.FocusableInTouchMode = true;
-				Assert.True(platformView.RequestFocus());
-				await AssertEventually(
-					() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused,
-					message: "The focus tracker did not observe the title view's native focus");
-			});
-		}
-
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
 
@@ -1944,192 +1764,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task RebuildingBottomTabMenuDoesNotReselectCurrentTab()
-		{
-			SetupBuilder();
-			var secondPage = new ContentPage();
-			var tabs = new TabBar
-			{
-				Route = "bottomTabs",
-				Items =
-				{
-					new Tab { Route = "first", Title = "First", Items = { new ShellContent { Route = "firstRoot", Content = new ContentPage() } } },
-					new Tab { Route = "second", Title = "Second", Items = { new ShellContent { Route = "secondRoot", Content = secondPage } } }
-				}
-			};
-			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await shell.GoToAsync("//bottomTabs/second/secondRoot", animate: false);
-				await OnLoadedAsync(secondPage);
-				var bottomView = GetDrawerLayout((IShellContext)shell.Handler).GetFirstChildOfType<BottomNavigationView>();
-				var proposals = new List<ShellNavigatingEventArgs>();
-				shell.Navigating += (_, args) => proposals.Add(args);
-
-				tabs.Items.Add(new Tab
-				{
-					Title = "Third",
-					Items = { new ShellContent { Content = new ContentPage() } }
-				});
-				await AssertEventually(() => bottomView.Menu.Size() == 3);
-
-				Assert.Equal(1, bottomView.SelectedItemId);
-				Assert.Same(secondPage, shell.CurrentPage);
-				Assert.Empty(proposals);
-			});
-		}
-
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task MoreRowsReselectOnlyTheActiveShellSection(bool reselectionEnabled)
-		{
-			if (!OperatingSystem.IsAndroidVersionAtLeast(29))
-				return;
-
-			const string switchName = "Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled";
-			var original = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
-			try
-			{
-				AppContext.SetSwitch(switchName, reselectionEnabled);
-				SetupBuilder();
-				var roots = Enumerable.Range(0, 6).Select(_ => new ContentPage()).ToArray();
-				var tabBar = new MoreRowsTestTabBar { Route = "tabs" };
-				for (var i = 0; i < roots.Length; i++)
-				{
-					tabBar.Items.Add(new Tab
-					{
-						Title = $"Overflow test tab {i}",
-						Route = $"tab{i}",
-						Items = { new ShellContent { Route = $"root{i}", Content = roots[i] } }
-					});
-				}
-				var shell = await CreateShellAsync(s => s.Items.Add(tabBar));
-				await CreateHandlerAndAddToWindow(shell, async () =>
-				{
-					await OnLoadedAsync(roots[0]);
-					var bottomView = GetDrawerLayout((IShellContext)shell.Handler).GetFirstChildOfType<BottomNavigationView>();
-					Assert.NotNull(bottomView);
-					var probe = shell.Handler is ShellRenderer ? null : Assert.IsType<MoreRowsProbeItemHandler>(tabBar.Handler);
-
-					async Task ClickOverflowRowAsync(int index)
-					{
-						var more = bottomView.FindViewById(BottomNavigationViewUtils.MoreTabId);
-						Assert.NotNull(more);
-						var previousWindows = WindowInspector.GlobalWindowViews.ToArray();
-						Assert.True(more.PerformClick());
-						AView row = null;
-						await AssertEventually(() =>
-						{
-							row = WindowInspector.GlobalWindowViews.OfType<ViewGroup>()
-								.Where(window => !previousWindows.Contains(window))
-								.SelectMany(window => window.GetChildrenOfType<ATextView>())
-								.Where(label => label.IsShown && label.Text == tabBar.Items[index].Title)
-								.Select(label => label.Parent as AView)
-								.FirstOrDefault(parent => parent is { Clickable: true });
-							return row is not null;
-						}, message: $"The More row for tab {index} did not appear.");
-						Assert.True(row.PerformClick());
-					}
-
-					await ClickOverflowRowAsync(4);
-					await AssertEventually(() => ReferenceEquals(roots[4], shell.CurrentPage));
-					var first = new ContentPage();
-					var second = new ContentPage();
-					await shell.Navigation.PushAsync(first, animated: false);
-					await shell.Navigation.PushAsync(second, animated: false);
-					var deepTarget = shell.CurrentState.Location.OriginalString;
-					Assert.Equal(new Page[] { null, first, second }, tabBar.Items[4].Stack);
-
-					await ClickOverflowRowAsync(5);
-					await AssertEventually(() => ReferenceEquals(roots[5], shell.CurrentPage));
-
-					var proposals = new List<ShellNavigatingEventArgs>();
-					var navigated = new List<ShellNavigationSource>();
-					bool cancel = false;
-					shell.Navigating += (_, args) =>
-					{
-						proposals.Add(args);
-						if (cancel)
-							args.Cancel();
-					};
-					shell.Navigated += (_, args) => navigated.Add(args.Source);
-
-					await ClickOverflowRowAsync(4);
-					await AssertEventually(() => ReferenceEquals(second, shell.CurrentPage) && navigated.Count > 0);
-					var sectionChange = Assert.Single(proposals);
-					Assert.Equal(ShellNavigationSource.ShellSectionChanged, sectionChange.Source);
-					Assert.Equal(deepTarget, sectionChange.Target.Location.OriginalString);
-					Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
-					Assert.Equal(ShellNavigationSource.ShellSectionChanged, Assert.Single(navigated));
-					if (probe is not null)
-						Assert.Equal(0, probe.ReselectionCount);
-					proposals.Clear();
-					navigated.Clear();
-
-					cancel = reselectionEnabled;
-					await ClickOverflowRowAsync(4);
-					if (probe is not null)
-						Assert.Equal(reselectionEnabled ? 1 : 0, probe.ReselectionCount);
-					if (reselectionEnabled)
-					{
-						var proposal = Assert.Single(proposals);
-						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
-						Assert.Equal(deepTarget, proposal.Current.Location.OriginalString);
-						Assert.Equal("//tabs/tab4/root4", proposal.Target.Location.OriginalString);
-					}
-					else if (shell.Handler is ShellRenderer)
-					{
-						var proposal = Assert.Single(proposals);
-						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
-						Assert.Equal(deepTarget, proposal.Target.Location.OriginalString);
-					}
-					else
-					{
-						Assert.Empty(proposals);
-					}
-					Assert.Same(second, shell.CurrentPage);
-					Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
-					Assert.Empty(navigated);
-
-					if (reselectionEnabled)
-					{
-						cancel = false;
-						proposals.Clear();
-						await ClickOverflowRowAsync(4);
-						await AssertEventually(() => ReferenceEquals(roots[4], shell.CurrentPage) && navigated.Count > 0);
-						var proposal = Assert.Single(proposals);
-						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
-						Assert.Equal(deepTarget, proposal.Current.Location.OriginalString);
-						Assert.Equal("//tabs/tab4/root4", proposal.Target.Location.OriginalString);
-						Assert.Single(shell.Navigation.NavigationStack);
-						Assert.Equal(ShellNavigationSource.PopToRoot, Assert.Single(navigated));
-						if (probe is not null)
-							Assert.Equal(2, probe.ReselectionCount);
-					}
-				});
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, original);
-			}
-		}
-
-		protected sealed class MoreRowsTestTabBar : TabBar;
-
-		protected sealed class MoreRowsProbeItemHandler : Controls.Handlers.ShellItemHandler
-		{
-			public int ReselectionCount { get; private set; }
-
-			protected override void OnTabReselected(ShellSection shellSection)
-			{
-				ReselectionCount++;
-				base.OnTabReselected(shellSection);
-			}
-		}
-
 		//src/Compatibility/Core/tests/Android/ShellTests.cs
 		[Fact(DisplayName = "Flyout Header Changes When Updated")]
 		public async Task FlyoutHeaderReactsToChanges()
@@ -2282,13 +1916,8 @@ namespace Microsoft.Maui.DeviceTests
 			var flyoutView = GetFlyoutPlatformView(shellContext);
 			var drawerLayout = GetDrawerLayout(shellContext);
 
-			// Opening the drawer before its first draw pass confuses DrawerLayout. The renderer raises no
-			// event for that pass, so wait for the flag it sets once the flyout content has been drawn.
-			if (drawerLayout is ShellFlyoutRenderer sfr)
-			{
-				await AssertEventually(() => sfr.FlyoutFirstDrawPassFinished, timeout: 2000, interval: 16,
-					message: "The Shell flyout did not finish its first draw pass.");
-			}
+			if (drawerLayout is ShellFlyoutRenderer sfr && !sfr.FlyoutFirstDrawPassFinished)
+				await Task.Delay(10);
 
 			var hamburger =
 				GetPlatformToolbar((IPlatformViewHandler)shellContext).GetChildrenOfType<AppCompatImageButton>().FirstOrDefault() ??
@@ -2803,49 +2432,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTopTabTests : ControlsHandlerTestBase
 	{
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ChangedShellContentsReleaseRendererSubscriptions(bool hide)
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				SetupShellHandlers(handlers);
-				handlers.AddHandler<Shell, ShellRenderer>();
-			}));
-
-			var firstPage = new ContentPage();
-			var retained = new ShellContent { Title = "Retained", Content = new ContentPage() };
-			var tab = new Tab { Items = { new ShellContent { Content = firstPage }, retained } };
-			var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await OnNavigatedToAsync(firstPage);
-				Assert.Single(RendererSubscriptions(retained));
-
-				if (hide)
-					retained.IsVisible = false;
-				else
-					tab.Items.Remove(retained);
-
-				Assert.Empty(RendererSubscriptions(retained));
-
-				if (hide)
-					retained.IsVisible = true;
-				else
-					tab.Items.Add(retained);
-
-				Assert.Single(RendererSubscriptions(retained));
-				tab.Items.Clear();
-				Assert.Empty(RendererSubscriptions(retained));
-			});
-		}
-
-		static Delegate[] RendererSubscriptions(ShellContent content) =>
-			content.GetPropertyChangedInvocationList()
-				.Where(handler => handler.Target is ShellSectionRenderer).ToArray();
-
 		[Fact]
 		public async Task ProgrammaticTopTabNavigationUpdatesToolbar()
 		{

@@ -1,6 +1,6 @@
 ---
 name: pr-finalize
-description: Finalizes any PR for merge by verifying title/description match implementation AND performing code review for best practices. Use when asked to "finalize PR", "check PR description", "review commit message", before merging any PR, or when PR implementation changed during review. Do NOT use for extracting lessons (use learn-from-pr), writing tests (use write-tests-agent), or investigating build failures (use azdo-build-investigator).
+description: Finalizes any PR for merge by verifying title/description match implementation AND performing code review for best practices. Use when asked to "finalize PR", "check PR description", "review commit message", before merging any PR, or when PR implementation changed during review. Do NOT use for extracting lessons (use learn-from-pr), writing tests (use write-tests-agent), or investigating build failures (use azdo-build-investigator and ci-analysis).
 ---
 
 # PR Finalize
@@ -127,9 +127,8 @@ Examples:
 ## Description Requirements
 
 PR description should:
-1. Include the base sections from `.github/PULL_REQUEST_TEMPLATE.md` ("Description of Change", "Issues Fixed" and "Before / After Visual Comparison"). The skill adds additional structured fields (Root cause, Fix, Key insight, etc.) as recommended enhancements for better agent context.
+1. Include the base sections from `.github/PULL_REQUEST_TEMPLATE.md` ("Description of Change" and "Issues Fixed"). The skill adds additional structured fields (Root cause, Fix, Key insight, etc.) as recommended enhancements for better agent context.
 2. Match the actual implementation
-3. Contain real before/after media (videos preferred, otherwise screenshots) for each affected platform. Flag a missing, empty or placeholder comparison as **blocking**; never generate or describe media yourself. There are no exceptions: "N/A" also counts as missing. For changes without UI, the media must show the observable before/after behavior (app, terminal, build or test output).
 
 ```markdown
 ### Description of Change
@@ -137,11 +136,6 @@ PR description should:
 
 ### Issues Fixed
 Fixes #XXXXX
-
-### Before / After Visual Comparison
-| Platform / device | Before | After |
-| --- | --- | --- |
-| [platform] | [video or screenshot] | [video or screenshot] |
 ```
 
 ## Content for Future Agents
@@ -197,7 +191,6 @@ Example: "Before: Safe area applied by default (opt-out). After: Only views impl
 | Missing root cause | Author focused on "what" not "why" | Add root cause from issue/analysis |
 | References wrong approach | Started with A, switched to B | Update to describe final approach |
 | Missing NOTE block | Author didn't use template | Prepend NOTE block, keep rest |
-| Missing before/after comparison | Change not visually validated | Blocking: ask the author for before/after videos or screenshots |
 | Good description replaced | Agent used template blindly | Evaluate existing quality first |
 
 ## Output Format

@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
@@ -14,39 +13,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.MenuBarTests
 			var tracker = new MenuBarTracker();
 			Assert.Null(tracker.Target);
 			Assert.False(tracker.ToolbarItems.Any());
-		}
-
-		[Fact]
-		public void RetargetingAReusedShellDoesNotAccumulateSubscriptions()
-		{
-			// Like Window.Page switching between a singleton Shell and a login page.
-			var tracker = new MenuBarTracker();
-			var shellPage = new ContentPage();
-			var shell = new Shell { Items = { new ShellContent { Content = shellPage } } };
-			var login = new ContentPage();
-
-			for (int i = 0; i < 10; i++)
-			{
-				tracker.Target = shell;
-				tracker.Target = login;
-			}
-
-			int changes = 0;
-			tracker.CollectionChanged += (_, _) => changes++;
-
-			// While the Shell is not the target, its changes must not reach the tracker.
-			shell.MenuBarItems.Add(new MenuBarItem());
-			shellPage.MenuBarItems.Add(new MenuBarItem());
-			Assert.Equal(0, changes);
-
-			tracker.Target = shell;
-			changes = 0;
-
-			// Once it is the target again, each change is reported once.
-			shell.MenuBarItems.Add(new MenuBarItem());
-			Assert.Equal(1, changes);
-			shellPage.MenuBarItems.Add(new MenuBarItem());
-			Assert.Equal(2, changes);
 		}
 
 		[Fact]

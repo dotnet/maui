@@ -1106,7 +1106,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		/// <summary>
-		/// Moves a collection current-item override's scroll toward its item when the scroll landed elsewhere.
+		/// Moves a collection current-item override's or animated scroll toward its item when the scroll landed elsewhere.
 		/// Returns false when the target no longer applies and normal reconciliation should run.
 		/// </summary>
 		bool TryAdvanceCollectionScrollTarget()

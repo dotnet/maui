@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Android;
 using Android.App;
@@ -14,21 +13,15 @@ namespace Microsoft.Maui.ApplicationModel
 {
 	public static partial class Permissions
 	{
-		static HashSet<string> declaredPermissions;
-
-		public static bool IsDeclaredInManifest(string permission) =>
-			LazyInitializer.EnsureInitialized(ref declaredPermissions, LoadDeclaredPermissions).Contains(permission);
-
-		static HashSet<string> LoadDeclaredPermissions()
+		public static bool IsDeclaredInManifest(string permission)
 		{
 			var context = Application.Context;
 #pragma warning disable CS0618, CA1416, CA1422 // Deprecated in API 33: https://developer.android.com/reference/android/content/pm/PackageManager#getPackageInfo(java.lang.String,%20int)
-			using var packageInfo = context.PackageManager.GetPackageInfo(context.PackageName, PackageInfoFlags.Permissions);
+			var packageInfo = context.PackageManager.GetPackageInfo(context.PackageName, PackageInfoFlags.Permissions);
 #pragma warning restore CS0618, CA1416, CA1422
-			var permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			if (packageInfo?.RequestedPermissions is { } requestedPermissions)
-				permissions.UnionWith(requestedPermissions);
-			return permissions;
+			var requestedPermissions = packageInfo?.RequestedPermissions;
+
+			return requestedPermissions?.Any(r => r.Equals(permission, StringComparison.OrdinalIgnoreCase)) ?? false;
 		}
 
 		private static bool HasFlagInManifest(string permission, RequestedPermission flag)
@@ -158,11 +151,10 @@ namespace Microsoft.Maui.ApplicationModel
 
 			public override void EnsureDeclared()
 			{
-				var permissions = RequiredPermissions;
-				if (permissions == null || permissions.Length == 0)
+				if (RequiredPermissions == null || RequiredPermissions.Length <= 0)
 					return;
 
-				foreach (var (androidPermission, _) in permissions)
+				foreach (var (androidPermission, isRuntime) in RequiredPermissions)
 				{
 					var ap = androidPermission;
 					if (!IsDeclaredInManifest(ap))
