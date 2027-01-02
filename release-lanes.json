@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scope": "release-rollover-trial/newwf-fix-20270102",
+  "releaseBand": "11.0.1xx",
+  "sr": 3,
+  "fixBranch": "release-rollover-trial/newwf-fix-20270102/main",
+  "featureBranch": "release-rollover-trial/newwf-fix-20270102/features",
+  "pullRequest": 42919,
+  "plan": {
+    "mergeSha": "f195e5787c7c33e7e532d6dbab73ac5111f530b3",
+    "candidateSha": "62ec8c9ab96e5a68162c08eb8cdeda85399c57c7",
+    "normalizedSha": "a47bc94d51ab18112122e87b77da71903e6079fa",
+    "servicingSha": "3b63c89d2ea074fce3fb756f9302884077996443",
+    "nextCandidateSha": "a47bc94d51ab18112122e87b77da71903e6079fa"
+  }
+}

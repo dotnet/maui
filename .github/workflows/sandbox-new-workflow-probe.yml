@@ -1,8 +1,0 @@
-name: Sandbox new workflow probe
-on: workflow_dispatch
-permissions: {}
-jobs:
-  noop:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo sandbox-only
