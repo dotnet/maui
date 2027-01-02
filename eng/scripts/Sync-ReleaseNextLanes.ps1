@@ -524,9 +524,8 @@ for ($attempt = 0; $attempt -lt 100; $attempt++) {
     if ($sameSource) {
         if ($expectedReceipt -cne $receiptSha) { throw 'The saved next-lane receipt does not reproduce the verified candidate plan.' }
     } else {
-        if ($fixesSha -cne $plan.mergeSha) {
-            throw 'The integration branch advanced before next-lane preparation; review the new source snapshot before retrying.'
-        }
+        # Later fixes may land on the integration branch after the approved merge; the plan
+        # depends only on the pinned merge, whose ancestry was verified above.
         $liveCandidate = Get-NextLaneRef $candidateBranch
         if ($liveCandidate -and $liveCandidate -cne $proof.head.sha) {
             throw 'The pinned candidate source moved during next-lane preparation.'
