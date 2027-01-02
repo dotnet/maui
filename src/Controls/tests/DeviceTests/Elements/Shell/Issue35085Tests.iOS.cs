@@ -45,7 +45,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				// Color only the query, not the search bar icons, so the bitmap identifies the displayed glyphs.
 				textField.TextColor = UIColor.Red;
-				Assert.Equal(UIControlContentVerticalAlignment.Center, textField.VerticalAlignment);
 				(int X, int Y) centered = default;
 				await AssertEventually(() =>
 				{
@@ -57,25 +56,25 @@ namespace Microsoft.Maui.DeviceTests
 				}, message: "Expected the centered query to be visible before changing alignment.");
 
 				searchHandler.VerticalTextAlignment = TextAlignment.Start;
-				Assert.Equal(UIControlContentVerticalAlignment.Top, textField.VerticalAlignment);
+				await AssertEventually(() => GetQueryOrigin(textField) is { } origin && origin.Y < centered.Y,
+					message: "Expected the displayed query to move up when only vertical alignment changes.");
+
+				searchHandler.VerticalTextAlignment = TextAlignment.End;
+				await AssertEventually(() => GetQueryOrigin(textField) is { } origin && origin.Y > centered.Y,
+					message: "Expected the displayed query to move down when vertical alignment changes to End.");
+
+				searchHandler.VerticalTextAlignment = TextAlignment.Center;
+				await AssertEventually(() => GetQueryOrigin(textField) is { } origin && origin.Y == centered.Y,
+					message: "Expected the displayed query to return to its original row when vertical alignment returns to Center.");
 				Assert.Equal(UITextAlignment.Center, textField.TextAlignment);
 				Assert.Equal("Test", searchHandler.Query);
 				Assert.Equal(searchHandler.Query, textField.Text);
-				(int X, int Y) top = default;
-				await AssertEventually(() =>
-				{
-					if (GetQueryOrigin(textField) is not { } origin || origin.Y >= centered.Y)
-						return false;
-
-					top = origin;
-					return true;
-				}, message: "Expected the displayed query to move up when only vertical alignment changes.");
 
 				searchHandler.HorizontalTextAlignment = TextAlignment.End;
 				await AssertEventually(() =>
 				{
 					var end = GetQueryOrigin(textField);
-					return end is { } origin && origin.X > top.X + textField.Bounds.Width / 8;
+					return end is { } origin && origin.X > centered.X + textField.Bounds.Width / 8;
 				}, message: "Expected the displayed query to move right when only horizontal alignment changes.");
 			});
 		}

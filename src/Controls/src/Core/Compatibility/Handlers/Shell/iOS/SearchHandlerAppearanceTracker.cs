@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		UIColor _defaultTintColor;
 		UIColor _defaultClearIconTintColor;
 		UIColor _defaultPlaceholderTintColor;
+		readonly nfloat _defaultSearchTextVerticalOffset;
 		bool _hasCustomBackground;
 		UIColor _defaultBackgroundColor;
 		SearchHandler _searchHandler;
@@ -37,6 +38,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_searchHandler.HideSoftInputRequested += OnHideSoftInputRequested;
 			_searchHandler.FocusChangeRequested += SearchHandlerFocusChangeRequested;
 			_uiSearchBar = searchBar;
+			_defaultSearchTextVerticalOffset = searchBar.SearchTextPositionAdjustment.Vertical;
 			_uiSearchBar.OnEditingStarted += OnEditingStarted;
 			_uiSearchBar.OnEditingStopped += OnEditingEnded;
 			_uiSearchBar.TextChanged += OnTextChanged;
@@ -44,7 +46,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var uiTextField = searchBar.FindDescendantView<UITextField>();
 			UpdateSearchBarColors();
 			UpdateSearchBarHorizontalTextAlignment(uiTextField);
-			UpdateSearchBarVerticalTextAlignment(uiTextField);
 			UpdateFont(uiTextField);
 			UpdateKeyboard();
 		}
@@ -125,11 +126,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.Is(SearchHandler.VerticalTextAlignmentProperty))
 			{
-				var textField = _uiSearchBar.FindDescendantView<UITextField>();
-				UpdateSearchBarVerticalTextAlignment(textField);
-				RefreshQueryLayout(textField);
-				textField?.SetNeedsLayout();
-				textField?.SetNeedsDisplay();
+				UpdateSearchBarVerticalTextAlignment(_uiSearchBar.FindDescendantView<UITextField>());
 			}
 		}
 
@@ -161,6 +158,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 
 			textField.Font = _searchHandler.ToFont().ToUIFont(_fontManager);
+			UpdateSearchBarVerticalTextAlignment(textField);
 		}
 
 		void UpdateSearchBarBackgroundColor(UITextField textField)
@@ -345,28 +343,32 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void UpdateSearchBarVerticalTextAlignment(UITextField textField)
 		{
-			if (textField == null)
+			if (textField is null)
 				return;
 
-			textField.VerticalAlignment = _searchHandler.VerticalTextAlignment.ToPlatformVertical();
-		}
-
-		void RefreshQueryLayout(UITextField textField)
-		{
-			if (textField is null || textField.MarkedTextRange is not null ||
-				textField.AttributedText is not { Length: > 0 } query)
+			var alignment = _searchHandler.VerticalTextAlignment;
+			if (textField is not UISearchTextField)
+			{
+				textField.VerticalAlignment = alignment.ToPlatformVertical();
+				textField.SetNeedsLayout();
 				return;
+			}
 
-			// Invalidating the field alone can leave UIKit's existing query layout cached.
-			var hasSelection = textField.SelectedTextRange is not null;
-			var cursorPosition = hasSelection ? textField.GetCursorPosition() : 0;
-			var selectionLength = hasSelection ? textField.GetSelectedTextLength() : 0;
-			using var refreshedQuery = new NSMutableAttributedString(query);
-			textField.AttributedText = refreshedQuery;
-			UpdateSearchBarHorizontalTextAlignment(textField);
+			// UIKit centers the search field's text independently of UIControl.VerticalAlignment.
+			var verticalOffset = _defaultSearchTextVerticalOffset;
+			if (alignment != TextAlignment.Center && textField.Font is UIFont font)
+			{
+				var height = textField.Bounds.Height;
+				if (height <= 0)
+					height = textField.IntrinsicContentSize.Height;
 
-			if (hasSelection)
-				textField.SetTextRange(cursorPosition, selectionLength);
+				var inset = (nfloat)(Math.Max(0, (double)(height - font.LineHeight)) / 2);
+				verticalOffset += alignment == TextAlignment.End ? inset : -inset;
+			}
+
+			var currentOffset = _uiSearchBar.SearchTextPositionAdjustment;
+			if (verticalOffset != currentOffset.Vertical)
+				_uiSearchBar.SearchTextPositionAdjustment = new UIOffset(currentOffset.Horizontal, verticalOffset);
 		}
 
 		void UpdateKeyboard()
