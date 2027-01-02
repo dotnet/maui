@@ -447,21 +447,12 @@ function Get-PublishingReleaseSource {
         }
         if (!$head.Count) {
             Assert-PublishingSourceCurrent -Plan $Plan -Record $Record -ReceiptSha $ReceiptSha
-            $uploadBranch = "${prefix}automation/servicing/upload-$([guid]::NewGuid().ToString('N'))"
-            try {
-                $null = Invoke-PublishingGit @('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
-                    'push', '--quiet', '--', $roles.repository, "$($prepared.sha):refs/heads/$uploadBranch")
-                $null = Invoke-PublishingApi @('repos/dotnet/maui/git/refs', '--method', 'POST',
-                    '-f', "ref=refs/heads/$servicingHead", '-f', "sha=$($prepared.sha)")
-            } finally {
-                $uploaded = @(Get-PublishingRefs $uploadBranch)
-                if ($uploaded.Count) {
-                    if ($uploaded.Count -ne 1 -or $uploaded[0].sha -cne $prepared.sha) {
-                        throw 'The owned servicing upload ref changed; refusing cleanup.'
-                    }
-                    $null = Invoke-PublishingApi @("repos/dotnet/maui/git/refs/heads/$([Uri]::EscapeDataString($uploadBranch))", '--method', 'DELETE')
-                }
-            }
+            # Create with git push, not the REST refs API: GitHub rejects the Actions token's API
+            # ref creation (HTTP 403) when the commit's workflow files differ from the default
+            # branch, as on net11. The empty lease makes this create-once.
+            $null = Invoke-PublishingGit @('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
+                'push', '--quiet', "--force-with-lease=refs/heads/${servicingHead}:", '--', $roles.repository,
+                "$($prepared.sha):refs/heads/$servicingHead")
         }
         $head = @(Get-PublishingRefs $servicingHead)
         $live = @(Get-PublishingRefs $Branch)

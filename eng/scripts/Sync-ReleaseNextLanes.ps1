@@ -203,10 +203,15 @@ function Publish-NextLaneRef {
         }
         return
     }
-    $output = @(& gh api "repos/$repository/git/refs" --method POST -f "ref=refs/heads/$Branch" -f "sha=$Commit")
-    if ($LASTEXITCODE -ne 0) {
-        if ((Get-NextLaneRef $Branch) -cne $Commit) { throw "Could not create next-lane target '$Branch'." }
-        Write-Warning "Recovered creation of '$Branch' after an ambiguous API response."
+    # Create with git push, not the REST refs API: GitHub rejects the Actions token's API
+    # ref creation (HTTP 403) when the commit's workflow files differ from the default branch,
+    # as on net11. The empty lease refuses to overwrite a concurrently created branch.
+    try {
+        $null = Get-NextLaneGit @('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
+            'push', '--quiet', "--force-with-lease=refs/heads/${Branch}:", '--', $roles.repository, "${Commit}:refs/heads/$Branch")
+    } catch {
+        if ((Get-NextLaneRef $Branch) -cne $Commit) { throw "Could not create next-lane target '$Branch': $_" }
+        Write-Warning "Recovered creation of '$Branch' after an ambiguous push response."
     }
     if ((Get-NextLaneRef $Branch) -cne $Commit) { throw "Next-lane target '$Branch' did not match its prepared commit." }
 }
