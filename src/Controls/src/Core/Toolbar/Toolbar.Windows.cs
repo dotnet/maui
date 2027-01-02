@@ -138,15 +138,24 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (TintToolbarItemIcons &&
-				IconColor is Color iconColor &&
-				source is IFileImageSource { File: { Length: > 0 } filename } &&
-				!Path.IsPathRooted(filename))
+			bool usesOverflowIcon = commandBar.IsDynamicOverflowEnabled && item.Order == ToolbarItemOrder.Secondary;
+			if (usesOverflowIcon && TintToolbarItemIcons && GetRelativeFileName(source) is string filename &&
+				source.ToIconSource(MauiContext) is BitmapIconSource overflowSource)
 			{
-				// Only package assets can use this URI-based mask; rooted files use the image loader.
+				var icon = new BitmapIcon
+				{
+					UriSource = FileImageSourceService.GetAppPackageUriForOverflow(filename, overflowSource.UriSource),
+					ShowAsMonochrome = overflowSource.ShowAsMonochrome
+				};
+				SetBitmapIconColor(icon, IconColor);
+				button.Icon = icon;
+			}
+			else if (!usesOverflowIcon && TintToolbarItemIcons && IconColor is Color iconColor &&
+				GetRelativeFileName(source) is string packageFile && UsesBuiltInFileImageService(source))
+			{
 				button.Icon = new BitmapIcon
 				{
-					UriSource = FileImageSourceService.GetAppPackageUri(filename),
+					UriSource = FileImageSourceService.GetAppPackageUri(packageFile),
 					ShowAsMonochrome = true,
 					Foreground = iconColor.ToPlatform()
 				};
@@ -161,8 +170,7 @@ namespace Microsoft.Maui.Controls
 				icon.DataContext = _imageConverter.Convert(source, typeof(object), MauiContext, string.Empty);
 				button.Icon = icon;
 			}
-			else if (source is FontImageSource ||
-				(commandBar.IsDynamicOverflowEnabled && item.Order == ToolbarItemOrder.Secondary))
+			else if (source is FontImageSource || usesOverflowIcon)
 			{
 				button.Icon = source.ToIconSource(MauiContext)?.CreateIconElement();
 			}
@@ -175,6 +183,21 @@ namespace Microsoft.Maui.Controls
 			}
 
 			UpdateToolbarItemBadge(button, item);
+		}
+
+		static string? GetRelativeFileName(ImageSource? source) =>
+			source is IFileImageSource { File: { Length: > 0 } filename } && !Path.IsPathRooted(filename) ? filename : null;
+
+		bool UsesBuiltInFileImageService(IImageSource source) =>
+			MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>()
+				.GetImageSourceService(source)?.GetType() == typeof(FileImageSourceService);
+
+		static void SetBitmapIconColor(BitmapIcon icon, Color? color)
+		{
+			if (color is null)
+				icon.ClearValue(IconElement.ForegroundProperty);
+			else
+				icon.Foreground = color.ToPlatform();
 		}
 
 		static void UpdateToolbarItemBadge(AppBarButton button, ToolbarItem item)
@@ -466,8 +489,19 @@ namespace Microsoft.Maui.Controls
 
 			foreach (var item in ToolbarItems ?? Array.Empty<ToolbarItem>())
 			{
-				if (FindToolbarItemButton(commandBar, item) is AppBarButton button)
+				var source = item.IconImageSource;
+				if (GetRelativeFileName(source) is null || FindToolbarItemButton(commandBar, item) is not AppBarButton button)
+					continue;
+
+				if (commandBar.IsDynamicOverflowEnabled && item.Order == ToolbarItemOrder.Secondary &&
+					button.Icon is BitmapIcon overflowIcon)
+				{
+					SetBitmapIconColor(overflowIcon, IconColor);
+				}
+				else if (button.Icon is BitmapIcon || (IconColor is not null && UsesBuiltInFileImageService(source)))
+				{
 					UpdateToolbarItemIcon(button, item, commandBar);
+				}
 			}
 		}
 

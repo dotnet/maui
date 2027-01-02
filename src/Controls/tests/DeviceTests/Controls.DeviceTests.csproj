@@ -39,6 +39,7 @@
     <!-- Raw Assets for HybridWebView tests (removes the "Resources\Raw" prefix, to mimic what project templates do) -->
     <None Remove="Resources\Raw\**" />
     <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+    <MauiAsset Include="Resources\Images\red.png" LogicalName="ToolbarAssets/toolbar_icon.png" Condition="$(TargetFramework.Contains('-windows'))" />
   </ItemGroup>
 
   <PropertyGroup>
