@@ -181,7 +181,12 @@ namespace Microsoft.Maui.DeviceTests
 					foreach (var subview in view.Subviews)
 					{
 						if (subview is UIKit.UIButton button)
-							titles.Add(button.CurrentTitle);
+						{
+							var title = button.CurrentTitle;
+							button.LayoutIfNeeded();
+							Assert.Equal(title, button.TitleLabel.Text);
+							titles.Add(title);
+						}
 						else if (subview is not ViewCellRenderer.ViewTableCell)
 							Collect(subview, titles);
 					}
