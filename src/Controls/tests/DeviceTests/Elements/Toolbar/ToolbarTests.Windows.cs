@@ -184,12 +184,15 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
 				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
-				var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+				var initialButton = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
 
+				Assert.Equal("Notes", initialButton.Label);
+				Assert.Null(initialButton.Content);
+
+				// The toolbar can rebuild its AppBarButtons while the page settles, so poll the current button.
+				var button = await WaitForTextOnlyToolbarBadge(commandBar, initialButton, 3);
 				Assert.Equal("Notes", button.Label);
 				Assert.Null(button.Content);
-				await AssertionExtensions.AssertEventually(() =>
-					button.IsLoaded && button.GetFirstDescendant<InfoBadge>() is { Value: 3, ActualWidth: > 0 });
 
 				item.BadgeText = null;
 				await AssertionExtensions.AssertEventually(() => button.GetFirstDescendant<InfoBadge>() is null);
@@ -209,6 +212,39 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertionExtensions.AssertEventually(() =>
 					button.GetFirstDescendant<InfoBadge>() is { Value: 7, ActualWidth: > 0 });
 			});
+		}
+
+		static async Task<AppBarButton> WaitForTextOnlyToolbarBadge(CommandBar commandBar, AppBarButton initialButton, int expectedValue)
+		{
+			static bool HasBadge(AppBarButton button, int value) =>
+				button.IsLoaded && button.GetFirstDescendant<InfoBadge>() is { ActualWidth: > 0 } badge && badge.Value == value;
+
+			try
+			{
+				await AssertionExtensions.AssertEventually(() =>
+					commandBar.PrimaryCommands.Count > 0 &&
+					commandBar.PrimaryCommands[0] is AppBarButton current &&
+					HasBadge(current, expectedValue));
+			}
+			catch (Exception ex)
+			{
+				static string Describe(AppBarButton button)
+				{
+					var badge = button.GetFirstDescendant<InfoBadge>();
+					return $"IsLoaded={button.IsLoaded}, Label={button.Label}, " +
+						$"Badge={(badge is null ? "none" : $"Value={badge.Value}, Visibility={badge.Visibility}, ActualWidth={badge.ActualWidth}, Parent={badge.Parent?.GetType().Name}")}";
+				}
+
+				var current = commandBar.PrimaryCommands.Count > 0 ? commandBar.PrimaryCommands[0] as AppBarButton : null;
+				throw new XunitException(
+					$"Text-only toolbar badge {expectedValue} was not shown. " +
+					$"PrimaryCommands={commandBar.PrimaryCommands.Count}, CommandBarLoaded={commandBar.IsLoaded}, " +
+					$"InitialButtonIsCurrent={ReferenceEquals(initialButton, current)}; " +
+					$"initial: {Describe(initialButton)}; " +
+					$"current: {(current is null ? "none" : Describe(current))}. {ex.Message}");
+			}
+
+			return (AppBarButton)commandBar.PrimaryCommands[0];
 		}
 
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]
