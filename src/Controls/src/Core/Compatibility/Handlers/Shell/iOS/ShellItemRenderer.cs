@@ -267,25 +267,25 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void ApplyInitialDisabledState()
 		{
-			if (TabBar.Items is null)
+			var tabBarItems = TabBar.Items;
+			if (tabBarItems is null)
 				return;
 
 			var items = ShellItemController?.GetItems();
 			if (items is null)
 				return;
 
-			// When there are more tabs than iOS can display (> 5), iOS creates a "More" tab.
-			// Only iterate visible tab items, excluding the system "More" tab.
-			int visibleTabs = Math.Min(items.Count, TabBar.Items.Length);
-			if (items.Count > TabBar.Items.Length)
-				visibleTabs = TabBar.Items.Length - 1;
-
+			var visibleTabs = GetVisibleTabCount(items.Count, tabBarItems.Length);
 			for (int i = 0; i < visibleTabs; i++)
 			{
 				if (!items[i].IsEnabled)
-					UpdateTabBarItemEnabled(TabBar.Items[i], false);
+					UpdateTabBarItemEnabled(tabBarItems[i], false);
 			}
 		}
+
+		// When the tab bar overflows, the last native item is the shared More button.
+		static int GetVisibleTabCount(int sectionCount, int nativeItemCount) =>
+			sectionCount > nativeItemCount ? Math.Max(0, nativeItemCount - 1) : sectionCount;
 
 		void UpdateTabBarItemEnabled(UITabBarItem tabBarItem, bool isEnabled)
 		{
@@ -487,6 +487,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (goTo)
 					GoTo(ShellItem.CurrentItem);
 			}
+			else if (e.OldItems != null)
+			{
+				SetTabItemsEnabledState();
+			}
 
 			UpdateTabBarHidden();
 			View.SetNeedsLayout();
@@ -521,6 +525,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled);
 				}
+
+				var viewControllers = ViewControllers;
+				var tabBarItems = TabBar.Items;
+				if (renderer is null || viewControllers is null || tabBarItems is null)
+					return;
+
+				var index = Array.IndexOf(viewControllers, renderer.ViewController);
+				var visibleTabs = GetVisibleTabCount(viewControllers.Length, tabBarItems.Length);
+				if (index >= visibleTabs && tabBarItems.Length > 0 &&
+					MoreNavigationController.TopViewController?.ViewIfLoaded is UITableView { Window: not null })
+					UpdateMoreCellsEnabled();
 			}
 			else if (e.PropertyName == BaseShellItem.BadgeTextProperty.PropertyName ||
 					 e.PropertyName == BaseShellItem.BadgeColorProperty.PropertyName ||
@@ -564,7 +579,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetTabItemsEnabledState()
 		{
-			if (TabBar?.Items is null)
+			var tabBarItems = TabBar.Items;
+			if (tabBarItems is null)
 			{
 				return;
 			}
@@ -575,13 +591,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 			}
 
-			if (TabBar.Items.Length >= items.Count)
+			var visibleTabs = GetVisibleTabCount(items.Count, tabBarItems.Length);
+			for (int tabIndex = 0; tabIndex < visibleTabs; tabIndex++)
 			{
-				for (int tabIndex = 0; tabIndex < items.Count; tabIndex++)
-				{
-					TabBar.Items[tabIndex].Enabled = items[tabIndex].IsEnabled;
-					UpdateTabBarItemBadge(TabBar.Items[tabIndex], items[tabIndex]);
-				}
+				tabBarItems[tabIndex].Enabled = items[tabIndex].IsEnabled;
+				if (tabBarItems.Length >= items.Count)
+					UpdateTabBarItemBadge(tabBarItems[tabIndex], items[tabIndex]);
 			}
 		}
 

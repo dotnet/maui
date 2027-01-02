@@ -19,6 +19,7 @@ using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -35,6 +36,194 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public async Task DisabledOverflowTabStaysDisabledWhenMovedIntoTabBar()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupBuilder();
+			var fifth = new ShellContent { Title = "Fifth", Content = new ContentPage() };
+			var bar = new TabBar();
+			var shell = await CreateShellAsync(shell =>
+			{
+				for (var i = 1; i <= 4; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				bar.Items.Add(fifth);
+				bar.Items.Add(new ShellContent { Title = "Sixth", Content = new ContentPage() });
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				Assert.Equal(renderer.MoreNavigationController.TabBarItem.Handle, renderer.TabBar.Items[^1].Handle);
+
+				fifth.IsEnabled = false;
+				bar.Items.RemoveAt(5);
+
+				var fifthItem = renderer.TabBar.Items[^1];
+				Assert.Equal("Fifth", fifthItem.Title);
+				Assert.False(fifthItem.Enabled);
+			});
+		}
+
+		[Fact]
+		public async Task InsertingDisabledImplicitTabIntoOverflowingBarDisablesNativeItem()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupBuilder();
+			var bar = new TabBar();
+			var shell = await CreateShellAsync(shell =>
+			{
+				for (var i = 1; i <= 6; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				Assert.Equal(5, renderer.TabBar.Items.Length);
+				Assert.True(renderer.TabBar.Items[1].Enabled);
+
+				var inserted = new ShellContent { Title = "Inserted", Content = new ContentPage(), IsEnabled = false };
+				bar.Items.Insert(1, inserted);
+
+				var nativeItems = renderer.TabBar.Items;
+				Assert.Equal("Inserted", nativeItems[1].Title);
+				Assert.False(nativeItems[1].Enabled);
+				Assert.True(nativeItems[^1].Enabled);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingImplicitOverflowTabKeepsMoreEnabled(bool useShellHandler)
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var fifth = new ShellContent { Title = "Fifth", Content = new ContentPage() };
+			var sixth = new ShellContent { Title = "Sixth", Content = new ContentPage() };
+			var shell = await CreateShellAsync(shell =>
+			{
+				var bar = new TabBar();
+				for (var i = 1; i <= 4; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				bar.Items.Add(fifth);
+				bar.Items.Add(sixth);
+				shell.Items.Add(bar);
+			});
+
+			if (useShellHandler)
+			{
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+					await VerifyOverflowRows(handler._tabBarController);
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					await VerifyOverflowRows(renderer);
+				});
+			}
+
+			async Task VerifyOverflowRows(UITabBarController renderer)
+			{
+				var more = renderer.MoreNavigationController;
+				var tabBarItems = renderer.TabBar.Items;
+				Assert.Equal(5, tabBarItems.Length);
+				var moreItem = tabBarItems[^1];
+				Assert.Equal(more.TabBarItem.Handle, moreItem.Handle);
+				Assert.True(moreItem.Enabled);
+
+				if (!useShellHandler)
+					fifth.IsEnabled = false;
+				Assert.True(moreItem.Enabled);
+
+				renderer.SelectedViewController = more;
+				var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+				await AssertEventually(() => table.Window is not null && table.VisibleCells.Length == 2);
+
+				var fifthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 0);
+				var sixthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 1);
+				if (useShellHandler)
+					fifth.IsEnabled = false;
+				await AssertEventually(() => !fifthRow.UserInteractionEnabled);
+				Assert.True(sixthRow.UserInteractionEnabled);
+
+				fifth.IsEnabled = true;
+				Assert.True(fifthRow.UserInteractionEnabled);
+
+				sixth.IsEnabled = false;
+				Assert.False(sixthRow.UserInteractionEnabled);
+				Assert.True(fifthRow.UserInteractionEnabled);
+				Assert.True(moreItem.Enabled);
+			}
+		}
+
+		[Fact]
+		public async Task ShellHandlerUpdatesScrolledMoreRowsByTheirIndexPath()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupShellHandlerHierarchy();
+			var contents = Enumerable.Range(1, 40).Select(i => new ShellContent
+			{
+				Title = $"Tab {i}",
+				Content = new ContentPage()
+			}).ToArray();
+			var shell = await CreateShellAsync(shell =>
+			{
+				var bar = new TabBar();
+				foreach (var content in contents)
+					bar.Items.Add(content);
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+				var renderer = handler._tabBarController;
+				var more = renderer.MoreNavigationController;
+				renderer.SelectedViewController = more;
+				var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+				await AssertEventually(() => table.Window is not null && table.VisibleCells.Length > 0);
+
+				var lastRowIndex = contents.Length - 5;
+				Assert.Equal(lastRowIndex + 1, table.NumberOfRowsInSection(0));
+				table.ScrollToRow(NSIndexPath.FromRowSection(lastRowIndex, 0), UITableViewScrollPosition.Bottom, false);
+				await AssertEventually(() => table.VisibleCells.Any(cell => table.IndexPathForCell(cell)?.Row == lastRowIndex) &&
+					!table.VisibleCells.Any(cell => table.IndexPathForCell(cell)?.Row == 0));
+
+				contents[4].IsEnabled = false;
+				Assert.All(table.VisibleCells, cell => Assert.True(cell.UserInteractionEnabled));
+
+				contents[^1].IsEnabled = false;
+				var lastRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == lastRowIndex);
+				Assert.False(lastRow.UserInteractionEnabled);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -1051,6 +1240,52 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(rootPage, section.CurrentItem.Content);
 				Assert.Same(childPage, shell.CurrentPage);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RenamingDisabledImplicitTabKeepsNativeItemDisabled(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var content = new ShellContent { Title = "Second", Content = new ContentPage() };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Title = "First", Content = new ContentPage() }, content }
+			}));
+
+			if (useShellHandler)
+			{
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+					await VerifyRenamedItem(handler._tabBarController);
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+				{
+					var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					await VerifyRenamedItem(renderer);
+				});
+			}
+
+			async Task VerifyRenamedItem(UITabBarController renderer)
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				content.IsEnabled = false;
+				Assert.False(renderer.ViewControllers[1].TabBarItem.Enabled);
+
+				content.Title = "Renamed";
+
+				await AssertEventually(() => renderer.ViewControllers[1].TabBarItem.Title == "Renamed");
+				Assert.False(renderer.ViewControllers[1].TabBarItem.Enabled);
+			}
 		}
 
 		void SetupShellHandlerHierarchy() =>

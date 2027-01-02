@@ -1305,10 +1305,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     image = TabbedViewExtensions.AutoResizeTabBarImage(_navigationController.TraitCollection, icon.Value);
                 }
-                _navigationController.TabBarItem = new UITabBarItem(section.Title, image, null)
-                {
-                    Enabled = section.IsEnabled
-                };
+                _navigationController.TabBarItem = new UITabBarItem(section.Title, image, null) { Enabled = section.IsEnabled };
                 UpdateTabBarItemAutomationId(section);
 
                 // Reapply badge state after recreating UITabBarItem.

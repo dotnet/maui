@@ -80,8 +80,56 @@ namespace Microsoft.Maui.Platform
 
 			var placeholder = searchBar.Placeholder ?? string.Empty;
 			var placeholderColor = searchBar.PlaceholderColor is Color color ? color.ToPlatform() : ColorExtensions.PlaceholderColor;
-			textField.AttributedPlaceholder = new NSAttributedString(str: placeholder, foregroundColor: placeholderColor);
+
+			// The search field does not apply its TextAlignment to the placeholder,
+			// so the alignment has to travel with the attributed string.
+			var paragraphStyle = new NSMutableParagraphStyle
+			{
+				Alignment = searchBar.HorizontalTextAlignment.ToPlatformHorizontal(textField.EffectiveUserInterfaceLayoutDirection),
+				LineBreakMode = UILineBreakMode.TailTruncation
+			};
+
+			textField.AttributedPlaceholder = new NSAttributedString(placeholder, new UIStringAttributes
+			{
+				ForegroundColor = placeholderColor,
+				ParagraphStyle = paragraphStyle
+			});
 			textField.AttributedPlaceholder.WithCharacterSpacing(searchBar.CharacterSpacing);
+		}
+
+		internal static void UpdatePlaceholderAlignment(this UITextField textField, ISearchBar searchBar)
+		{
+			if (textField.AttributedPlaceholder is not { Length: > 0 } placeholder)
+				return;
+
+			var alignment = searchBar.HorizontalTextAlignment.ToPlatformHorizontal(textField.EffectiveUserInterfaceLayoutDirection);
+			NSMutableAttributedString? updatedPlaceholder = null;
+			var length = placeholder.Length;
+
+			for (nint index = 0; index < length;)
+			{
+				var style = placeholder.GetAttribute(UIStringAttributeKey.ParagraphStyle, index, out var range) as NSParagraphStyle;
+				if (style?.Alignment != alignment)
+				{
+					using var updatedStyle = new NSMutableParagraphStyle();
+					if (style is not null)
+						updatedStyle.SetParagraphStyle(style);
+					else
+						updatedStyle.LineBreakMode = UILineBreakMode.TailTruncation;
+					updatedStyle.Alignment = alignment;
+
+					updatedPlaceholder ??= new NSMutableAttributedString(placeholder);
+					updatedPlaceholder.AddAttribute(UIStringAttributeKey.ParagraphStyle, updatedStyle, range);
+				}
+
+				index = range.Location + range.Length;
+			}
+
+			if (updatedPlaceholder is not null)
+			{
+				textField.AttributedPlaceholder = updatedPlaceholder;
+				updatedPlaceholder.Dispose();
+			}
 		}
 
 		public static void UpdateFont(this UISearchBar uiSearchBar, ITextStyle textStyle, IFontManager fontManager)
