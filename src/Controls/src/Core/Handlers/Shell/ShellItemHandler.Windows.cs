@@ -423,7 +423,8 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				item.PropertyChanged += OnShellItemPropertyChanged;
 				_trackedShellSections.Add(item);
-				items.Add(GetTabItem(item));
+				if (GetTabItem(item) is BaseShellItem tabItem)
+					items.Add(tabItem);
 			}
 
 			object? selectedItem = null;
@@ -472,6 +473,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 				void SetValues(BaseShellItem bsi, NavigationViewItemViewModel vm)
 				{
+					var valueSource = GetTabValueSource(bsi);
+
 					vm.AutomationId = VirtualView is TabBar &&
 						((IShellItemController)VirtualView).ShowTabs
 						? bsi is ShellSection shellSection
@@ -479,9 +482,9 @@ namespace Microsoft.Maui.Controls.Handlers
 							: bsi.AutomationId
 						: null;
 					vm.AccessibilityView = (bool?)bsi.GetValue(AutomationProperties.IsInAccessibleTreeProperty) == false ? AccessibilityView.Raw : AccessibilityView.Content;
-					vm.Content = bsi.Title;
+					vm.Content = valueSource.Title;
 
-					vm.IsEnabled = bsi.IsEnabled;
+					vm.IsEnabled = valueSource.IsEnabled;
 
 					var iconSource = bsi.Icon?.ToIconSource(MauiContext!);
 
@@ -499,11 +502,9 @@ namespace Microsoft.Maui.Controls.Handlers
 					}
 
 					vm.Icon = iconSource?.CreateIconElement();
-
-					var badgeItem = GetBadgeItem(bsi);
-					vm.BadgeText = badgeItem.BadgeText;
-					vm.BadgeBackground = badgeItem.BadgeColor?.ToPlatform();
-					vm.BadgeForeground = badgeItem.BadgeTextColor?.ToPlatform();
+					vm.BadgeText = valueSource.BadgeText;
+					vm.BadgeBackground = valueSource.BadgeColor?.ToPlatform();
+					vm.BadgeForeground = valueSource.BadgeTextColor?.ToPlatform();
 				}
 			});
 
@@ -543,7 +544,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		}
 
 		// An implicit section only wraps a ShellContent, which the tab then represents
-		static BaseShellItem GetTabItem(ShellSection shellSection)
+		static BaseShellItem? GetTabItem(ShellSection shellSection)
 		{
 			// Not "?:", it would convert the ShellContent back to its ShellSection with the implicit operator
 			if (Routing.IsImplicit(shellSection))
@@ -552,8 +553,8 @@ namespace Microsoft.Maui.Controls.Handlers
 			return shellSection;
 		}
 
-		// An implicit section gets the badge of its ShellContent, but apps can also set it on the section itself
-		static BaseShellItem GetBadgeItem(BaseShellItem tabItem)
+		// An implicit section gets the title, badge and IsEnabled of its ShellContent, but apps can also set them on the section itself
+		static BaseShellItem GetTabValueSource(BaseShellItem tabItem)
 		{
 			if (tabItem.Parent is ShellSection shellSection && Routing.IsImplicit(shellSection))
 				return shellSection;
@@ -823,14 +824,28 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnShellItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (_mainLevelTabs == null || sender is not BaseShellItem shellItem)
+			if (_mainLevelTabs == null || sender is not ShellSection shellSection)
+			{
+				return;
+			}
+
+			if (e.PropertyName == nameof(ShellSection.CurrentItem) && Routing.IsImplicit(shellSection))
+			{
+				// This event can still arrive while the handler disconnects, and then its own VirtualView and PlatformView throw
+				var handler = (IElementHandler)this;
+				if (handler.VirtualView is not null && handler.PlatformView is not null && _trackedShellSections.Contains(shellSection))
+					MapMenuItems();
+				return;
+			}
+
+			if (GetTabItem(shellSection) is not BaseShellItem tabItem)
 			{
 				return;
 			}
 
 			for (int i = 0; i < _mainLevelTabs.Count; i++)
 			{
-				if (_mainLevelTabs[i].Data != sender)
+				if (_mainLevelTabs[i].Data != tabItem)
 				{
 					continue;
 				}
@@ -838,14 +853,14 @@ namespace Microsoft.Maui.Controls.Handlers
 				switch (e.PropertyName)
 				{
 					case nameof(BaseShellItem.IsEnabled):
-						_mainLevelTabs[i].IsEnabled = shellItem.IsEnabled;
+						_mainLevelTabs[i].IsEnabled = shellSection.IsEnabled;
 						break;
 					case nameof(BaseShellItem.Title):
-						_mainLevelTabs[i].Content = shellItem.Title;
+						_mainLevelTabs[i].Content = shellSection.Title;
 						break;
 					case var propertyName when propertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName:
 						_mainLevelTabs[i].AccessibilityView =
-							(bool?)shellItem.GetValue(AutomationProperties.IsInAccessibleTreeProperty) == false
+							(bool?)tabItem.GetValue(AutomationProperties.IsInAccessibleTreeProperty) == false
 								? AccessibilityView.Raw
 								: AccessibilityView.Content;
 						break;

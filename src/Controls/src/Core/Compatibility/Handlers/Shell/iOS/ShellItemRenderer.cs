@@ -519,19 +519,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				var shellSection = (ShellSection)sender;
 				var renderer = RendererForShellContent(shellSection);
+
+				// Not TabBar.Items[index]: with more than five tabs the last item there is the system "More" tab.
+				if (renderer?.ViewController?.TabBarItem is UITabBarItem tabBarItem)
+				{
+					UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled);
+				}
+
 				var viewControllers = ViewControllers;
 				var tabBarItems = TabBar.Items;
 				if (renderer is null || viewControllers is null || tabBarItems is null)
 					return;
 
 				var index = Array.IndexOf(viewControllers, renderer.ViewController);
-				if (index < 0)
-					return;
-
 				var visibleTabs = GetVisibleTabCount(viewControllers.Length, tabBarItems.Length);
-				if (index < visibleTabs)
-					UpdateTabBarItemEnabled(tabBarItems[index], shellSection.IsEnabled);
-				else if (tabBarItems.Length > 0 &&
+				if (index >= visibleTabs && tabBarItems.Length > 0 &&
 					MoreNavigationController.TopViewController?.ViewIfLoaded is UITableView { Window: not null })
 					UpdateMoreCellsEnabled();
 			}
