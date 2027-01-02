@@ -4,6 +4,7 @@ using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using UIKit;
@@ -85,11 +86,82 @@ namespace Microsoft.Maui.DeviceTests
 			if (textField.Window is null || bounds.Width <= 0 || bounds.Height <= 0)
 				return null;
 
+			return GetRedTextBounds(textField, bounds) is { } text ? ((int)text.X, (int)text.Y) : null;
+		}
+
+		[Fact]
+		public async Task SearchHandlerEndAlignedPlaceholderStaysInsideSearchField()
+		{
+			Assert.SkipWhen(!OperatingSystem.IsIOSVersionAtLeast(26), "This test covers the iOS 26 search field layout.");
+			ConfigureShellHandlers();
+
+			var searchHandler = new SearchHandler
+			{
+				Placeholder = "Search all items",
+				PlaceholderColor = Colors.Red,
+				SearchBoxVisibility = SearchBoxVisibility.Expanded
+			};
+			var (shell, page) = CreateSearchShell(searchHandler);
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(page);
+				await OnNavigatedToAsync(page);
+
+				UITextField textField = null;
+				await AssertEventually(() =>
+				{
+					textField = handler.ViewController.View.FindDescendantView<UISearchBar>()?.SearchTextField;
+					return textField?.Window is not null && textField.Bounds.Width > 0 && textField.Bounds.Height > 0 &&
+						string.IsNullOrEmpty(textField.Text) && textField.AttributedPlaceholder?.Value == searchHandler.Placeholder;
+				});
+
+				var centered = CGRect.Empty;
+				await AssertEventually(() =>
+				{
+					if (CapturePlaceholder(out _) is not { } text)
+						return false;
+
+					centered = text;
+					return true;
+				}, message: "Expected the centered placeholder to be visible.");
+
+				searchHandler.VerticalTextAlignment = TextAlignment.End;
+				await AssertEndPlaceholder();
+
+				searchHandler.Query = "A query";
+				await AssertEventually(() => textField.Text == searchHandler.Query);
+				searchHandler.Query = string.Empty;
+				await AssertEndPlaceholder();
+
+				CGRect? CapturePlaceholder(out CGRect field)
+				{
+					var window = textField.Window;
+					field = textField.ConvertRectToView(textField.Bounds, window);
+					// Capture below the field so text drawn over its lower edge is not clipped out of the test image.
+					return GetRedTextBounds(window, new CGRect(field.X, field.Y, field.Width, field.Height * 2));
+				}
+
+				Task AssertEndPlaceholder() => AssertEventually(() =>
+					string.IsNullOrEmpty(textField.Text) &&
+					CapturePlaceholder(out var field) is { } text &&
+					text.Y > centered.Y &&
+					text.Bottom <= field.Height &&
+					Math.Abs((double)(text.Height - centered.Height)) <= 1,
+					message: "Expected the complete placeholder to move down but stay within the search field.");
+			});
+		}
+
+		static CGRect? GetRedTextBounds(UIView view, CGRect capture)
+		{
 			using var format = new UIGraphicsImageRendererFormat { Scale = 1 };
-			using var renderer = new UIGraphicsImageRenderer(bounds.Size, format);
+			using var renderer = new UIGraphicsImageRenderer(capture.Size, format);
 			var captured = false;
-			using var bitmap = renderer.CreateImage(_ =>
-				captured = textField.DrawViewHierarchy(bounds, afterScreenUpdates: true));
+			using var bitmap = renderer.CreateImage(context =>
+			{
+				context.CGContext.TranslateCTM(-capture.X, -capture.Y);
+				captured = view.DrawViewHierarchy(view.Bounds, afterScreenUpdates: true);
+			});
 			if (!captured)
 				return null;
 
@@ -105,6 +177,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			var left = width;
 			var top = height;
+			var right = -1;
+			var bottom = -1;
 			for (var y = 0; y < height; y++)
 			{
 				for (var x = 0; x < width; x++)
@@ -114,11 +188,13 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						left = Math.Min(left, x);
 						top = Math.Min(top, y);
+						right = Math.Max(right, x);
+						bottom = Math.Max(bottom, y);
 					}
 				}
 			}
 
-			return left < width ? (left, top) : null;
+			return left < width ? new CGRect(left, top, right - left + 1, bottom - top + 1) : null;
 		}
 
 		[Theory]

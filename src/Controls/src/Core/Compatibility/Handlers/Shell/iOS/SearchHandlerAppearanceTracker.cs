@@ -92,7 +92,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.IsOneOf(SearchHandler.QueryProperty, SearchHandler.TextTransformProperty))
 			{
-				UpdateText(_uiSearchBar.FindDescendantView<UITextField>());
+				var textField = _uiSearchBar.FindDescendantView<UITextField>();
+				UpdateText(textField);
+				if (OperatingSystem.IsIOSVersionAtLeast(26) && _searchHandler.VerticalTextAlignment != TextAlignment.Center)
+					UpdateSearchBarVerticalTextAlignment(textField);
 			}
 			else if (e.IsOneOf(SearchHandler.PlaceholderColorProperty, SearchHandler.PlaceholderProperty))
 			{
@@ -354,9 +357,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 			}
 
-			// UIKit centers the search field's text independently of UIControl.VerticalAlignment.
+			var useNativePlaceholderAlignment = false;
+			if (OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				// UIKit already positions the empty field's placeholder; adding a search-bar offset moves it again.
+				useNativePlaceholderAlignment = string.IsNullOrEmpty(textField.Text);
+				var nativeAlignment = useNativePlaceholderAlignment ? alignment.ToPlatformVertical() : UIControlContentVerticalAlignment.Center;
+				if (textField.VerticalAlignment != nativeAlignment)
+				{
+					textField.VerticalAlignment = nativeAlignment;
+					textField.SetNeedsLayout();
+				}
+			}
+
 			var verticalOffset = _defaultSearchTextVerticalOffset;
-			if (alignment != TextAlignment.Center && textField.Font is UIFont font)
+			if (!useNativePlaceholderAlignment && alignment != TextAlignment.Center && textField.Font is UIFont font)
 			{
 				var height = textField.Bounds.Height;
 				if (height <= 0)
