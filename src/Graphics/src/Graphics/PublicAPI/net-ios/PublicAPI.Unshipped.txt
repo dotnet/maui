@@ -1,3 +1,0 @@
-#nullable enable
-~override Microsoft.Maui.Graphics.Platform.PlatformCanvas.StateRestored(Microsoft.Maui.Graphics.Platform.PlatformCanvasState state) -> void
-override Microsoft.Maui.Graphics.Platform.PlatformCanvasState.Dispose() -> void

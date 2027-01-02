@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scope": "production",
+  "releaseBand": "11.0.1xx",
+  "sr": 3,
+  "fixBranch": "net11",
+  "featureBranch": "main",
+  "pullRequest": 40587,
+  "plan": {
+    "mergeSha": "cb3a1850393159190f9ffd88ef0c58f36e3642bb",
+    "candidateSha": "e9fc448ac7973e75100e28d5cfc3d56a9b2c4e33",
+    "normalizedSha": "5bb00c2fecc8080a75e1ef35157a845499020eb3",
+    "servicingSha": "3d41f468d64d716e692402b579f7f9335e8bf415",
+    "nextCandidateSha": "5bb00c2fecc8080a75e1ef35157a845499020eb3"
+  }
+}
