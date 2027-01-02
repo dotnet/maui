@@ -29,6 +29,7 @@ internal struct CompiledBindingMarkup
 		ReferencedBindingContextType = null;
 		IsParentContextBinding = false;
 		IsSourceSelfPath = false;
+		ParentContextPath = null;
 		InlinedValues = null;
 		InferredAttachedPropertySource = false;
 	}
@@ -97,6 +98,8 @@ internal struct CompiledBindingMarkup
 	public bool IsSourceSelfPath { get; set; }
 
 	internal bool InferredAttachedPropertySource { get; set; }
+
+	public string? ParentContextPath { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -625,6 +628,62 @@ internal struct CompiledBindingMarkup
 		if (!isTemplateBinding && !TryGetBindBack(bindBackSourceType, out bindBack))
 			return false;
 
+		var path = ParentContextPath ?? _path;
+		var bindingMarkup = this;
+		if (SetPropertyHelpers.TryGetExplicitBinding(path, bindBack, bindBackSourceType, _context.RootType, _context.Compilation,
+			out var explicitBinding, out var analysis, out var error, IsParentContextBinding ? null : ReferencedBindingContextType,
+			parentContextOwnerType: IsParentContextBinding ? sourceType : null,
+			isSelfPath: IsSourceSelfPath || path.AsSpan().Trim(" .").IsEmpty, isBindingPath: true,
+			lowerIndexerPath: bindBack is not null && path.IndexOf('[') >= 0
+				? (text, parameter) => bindingMarkup.LowerIndexerPath(text, parameter, sourceType)
+				: null))
+		{
+			if (error is not null || analysis.HasLocalCaptures)
+			{
+				ReportedBindBackError = true;
+				_context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, GetLocation(_node),
+					error ?? "Compiled Binding paths cannot capture page members. Use a C# XAML expression instead."));
+				return false;
+			}
+			var explicitMethodName = $"CreateTypedBindingFrom_{_bindingExtension.ValueAccessor}";
+			var extensionType = isTemplateBinding ? "TemplateBindingExtension" : "BindingExtension";
+			var node = _node;
+			var inlined = InlinedValues is not null;
+			var setProperties = new[] { "Mode", "Converter", "ConverterParameter", "ConverterCulture", "StringFormat", "Source", "FallbackValue", "TargetNullValue" }
+				.Where(property => node.HasProperty(property) && !(isTemplateBinding && (property == "ConverterCulture"
+					// Inlined template bindings don't pass these values (see GetUsedInlinedParameters).
+					|| (inlined && property is "Source" or "FallbackValue" or "TargetNullValue"))))
+				.ToList();
+			if (IsParentContextBinding && node.HasProperty("UpdateSourceEventName"))
+				setProperties.Add("UpdateSourceEventName");
+			string explicitParameters, explicitArguments;
+			if (InlinedValues is { } explicitInlinedValues)
+			{
+				var used = InlinedParameters.Where(parameter => setProperties.Contains(parameter.Name)).ToList();
+				explicitParameters = string.Join(", ", used.Select(p => $"{p.Type} {p.Parameter}"));
+				explicitArguments = string.Join(", ", used.Select(p => explicitInlinedValues[p.Name]));
+			}
+			else
+			{
+				explicitParameters = $"global::Microsoft.Maui.Controls.Xaml.{extensionType} extension";
+				explicitArguments = _bindingExtension.ValueAccessor;
+			}
+			var statements = new StringBuilder($"static global::Microsoft.Maui.Controls.BindingBase {explicitMethodName}({explicitParameters}) {{ var binding = {explicitBinding};");
+			foreach (var property in setProperties)
+				if (property != "Mode")
+					statements.Append($" binding.{property} = {Access(property)};");
+			if (isTemplateBinding)
+				statements.Append(" binding.Source = global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent;");
+			if (setProperties.Contains("Mode"))
+				statements.Append(bindBack is null
+					? $" binding.Mode = {Access("Mode")} == global::Microsoft.Maui.Controls.BindingMode.Default ? global::Microsoft.Maui.Controls.BindingMode.OneWay : {Access("Mode")};"
+					: $" binding.Mode = {Access("Mode")};");
+			statements.Append(" return binding; }");
+			_context.AddLocalMethod(statements.ToString());
+			newBindingExpression = $"{explicitMethodName}({explicitArguments})";
+			return true;
+		}
+
 		if (!TryParsePath(
 			ref sourceType,
 			out ITypeSymbol? propertyType,
@@ -1006,6 +1065,34 @@ internal struct CompiledBindingMarkup
 		}
 		code.Indent--;
 		code.WriteLine("},");
+	}
+
+	string LowerIndexerPath(string path, string sourceParameter, ITypeSymbol sourceType)
+	{
+		if (!TryParsePath(ref sourceType, out _, out _, out var parsedPath, out _) || parsedPath is not { } parsed)
+			return path;
+
+		var parts = SplitPath(path.Trim('.', ' '));
+		var pathPart = 0;
+		for (var i = 0; i < parts.Count; i++)
+		{
+			var part = parts[i].Trim();
+			var open = FindTopLevelIndexer(part);
+			if (open < 0)
+				continue;
+			var close = part.IndexOf(']', open + 1);
+			IndexAccess? index = null;
+			while (pathPart < parsed.Length && index is null)
+			{
+				var access = parsed[pathPart++];
+				index = (access is ConditionalAccess conditional ? conditional.Part : access) as IndexAccess;
+			}
+			if (close < 0 || index is null)
+				return path;
+			var receiver = open == 0 ? sourceParameter : part.Substring(0, open);
+			parts[i] = AccessExpressionBuilder.ExtendExpression(receiver, index) + part.Substring(close + 1);
+		}
+		return string.Join(".", parts);
 	}
 
 	bool TryParsePath(

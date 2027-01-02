@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A binding that combines multiple source bindings into a single target value using an <see cref="IMultiValueConverter"/>.
 	/// </summary>
+	/// <remarks>A multi-binding using <see cref="BindingMode.OneTime"/> does not support asynchronous child bindings.</remarks>
 	[ContentProperty(nameof(Bindings))]
 	public sealed class MultiBinding : BindingBase
 	{
@@ -250,6 +251,29 @@ namespace Microsoft.Maui.Controls
 
 		class ProxyElement : Element
 		{
+		}
+
+		internal void ValidateAsyncChildren(BindingMode mode, bool hasOneTimeParent = false, HashSet<MultiBinding> ancestors = null)
+		{
+			if (_bindings == null || (ancestors != null && !ancestors.Add(this)))
+				return;
+
+			var rejectsAsync = hasOneTimeParent || mode == BindingMode.OneTime;
+			for (var i = 0; i < _bindings.Count; i++)
+			{
+				var binding = _bindings[i];
+				if (binding is TypedBindingBase { IsAsync: true } child)
+				{
+					if (rejectsAsync)
+						throw new InvalidOperationException("A OneTime MultiBinding does not support asynchronous child bindings.");
+					if (child.Mode != BindingMode.Default)
+						child.ValidateMode(child.Mode);
+				}
+				else if (binding is MultiBinding nested)
+					nested.ValidateAsyncChildren(nested.Mode == BindingMode.Default ? mode : nested.Mode, rejectsAsync, ancestors ??= new HashSet<MultiBinding> { this });
+			}
+
+			ancestors?.Remove(this);
 		}
 
 		object[] GetValueArray()

@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -331,6 +334,52 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 	public class MarkupExpansionParser : MarkupExpressionParser, IExpressionParser<INode>
 	{
 		ElementNode? _node;
+		static bool TryParseExplicitBindingPath(ref string remaining, bool first, out Property property)
+		{
+			property = default;
+			var text = remaining.TrimStart();
+			string? propertyName = null;
+			if (text.StartsWith("Path", StringComparison.Ordinal))
+			{
+				var afterName = text.AsSpan(4).TrimStart();
+				if (afterName.Length > 0 && afterName[0] == '=' && (afterName.Length == 1 || afterName[1] is not ('=' or '>')))
+				{
+					text = afterName.Slice(1).TrimStart().ToString();
+					propertyName = "Path";
+				}
+			}
+			if (propertyName is null && !first)
+				return false;
+			if (text.IndexOf("await", StringComparison.Ordinal) < 0)
+				return false;
+
+			// Commas in C# arguments belong to the expression, not to the markup.
+			const string prefix = "async () => ";
+			var normalized = CSharpExpressionHelpers.NormalizeBindingPathQuotes(text, out var offsets);
+			var expression = (SyntaxFactory.ParseExpression(prefix + normalized, consumeFullText: false) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody;
+			if (expression is null
+				|| expression.ContainsDiagnostics
+				|| (propertyName is null && expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax })
+				|| !SetPropertyHelpers.HasBindingPathAwaitOperand(expression))
+				return false;
+			int end = expression.Span.End - prefix.Length;
+			int originalEnd = end;
+			// Quote normalization can change the length of the path, but must not change later arguments.
+			if (offsets is not null)
+				foreach (var (normalizedEnd, sourceEnd) in offsets)
+				{
+					if (normalizedEnd > end)
+						break;
+					originalEnd = end + sourceEnd - normalizedEnd;
+				}
+			var tail = text.Substring(originalEnd).TrimStart();
+			if (tail.Length == 0 || tail[0] is not (',' or '}'))
+				return false;
+			property = new Property(tail[0] == '}', propertyName, expression.ToString(), null);
+			remaining = tail.Substring(1);
+			return true;
+		}
+
 		object IExpressionParser.Parse(string match, ref string remaining, IServiceProvider serviceProvider) => Parse(match, ref remaining, serviceProvider);
 
 		public INode Parse(string match, ref string remaining, IServiceProvider serviceProvider)
@@ -362,13 +411,18 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			}
 			else
 			{
+				var isMauiBinding = name is "Binding" or "BindingExtension" or "TemplateBinding" or "TemplateBindingExtension"
+					&& contextProvider is not null && IsMauiBindingExtension(namespaceuri, name, contextProvider.Context);
 				Property parsed = new Property();
 				do
 				{
 					try
 					{
-						parsed = ParseProperty(serviceProvider, ref remaining);
+						parsed = isMauiBinding
+							&& TryParseExplicitBindingPath(ref remaining, childnodes.Count == 0, out var explicitPath)
+							? explicitPath : ParseProperty(serviceProvider, ref remaining);
 					}
+
 					catch (XamlParseException xpe)
 					{
 						if (contextProvider != null)
@@ -453,6 +507,19 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			}
 
 			return _node;
+		}
+
+		static bool IsMauiBindingExtension(string namespaceUri, string name, SourceGenContext context)
+		{
+			var xmlType = new XmlType(namespaceUri, name + "Extension", null);
+			if (!xmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
+				&& !new XmlType(namespaceUri, name, null).TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out type))
+				return false;
+
+			return SymbolEqualityComparer.Default.Equals(type,
+					context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension"))
+				|| SymbolEqualityComparer.Default.Equals(type,
+					context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TemplateBindingExtension"));
 		}
 	}
 }

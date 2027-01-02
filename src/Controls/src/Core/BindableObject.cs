@@ -427,6 +427,18 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (targetProperty.IsReadOnly && binding is TypedBindingBase { IsAsync: true }
+				&& binding.GetRealizedMode(targetProperty) != BindingMode.OneWayToSource)
+			{
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set an asynchronous binding that writes to the read-only property \"{targetProperty.PropertyName}\".");
+				return;
+			}
+
+			if (binding is MultiBinding multiBinding)
+				multiBinding.ValidateAsyncChildren(multiBinding.GetRealizedMode(targetProperty));
+			else if (binding is TypedBindingBase { IsAsync: true } typedBinding)
+				typedBinding.ValidateMode(typedBinding.GetRealizedMode(targetProperty));
+
 			var context = GetOrCreateContext(targetProperty);
 
 			if (this is Element element &&
@@ -838,7 +850,7 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes)
 			=> SetValueCore(property, value, attributes, privateAttributes, new SetterSpecificity());
 
-		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, IBinding refreshOnQueue = null)
+		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, IBinding refreshOnQueue = null, TypedBindingBase.PendingTargetWrite pendingWrite = default)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -862,7 +874,7 @@ namespace Microsoft.Maui.Controls
 				bool animationCommit = (privateAttributes & SetValuePrivateFlags.AnimationCommit) != 0;
 				if (GetShadowedProjectionContext(property, specificity, animationCommit) is { } pendingContext)
 				{
-					SetValueCoreAfterCoerce(property, pendingContext, value, attributes, privateAttributes, specificity, coerceOnReplay: true, refreshOnQueue: refreshOnQueue);
+					SetValueCoreAfterCoerce(property, pendingContext, value, attributes, privateAttributes, specificity, coerceOnReplay: true, refreshOnQueue: refreshOnQueue, pendingWrite: pendingWrite);
 					return;
 				}
 				var coerced = coerceForSet(this, value, specificity);
@@ -870,7 +882,7 @@ namespace Microsoft.Maui.Controls
 				{
 					var styleContext = GetOrCreateContextForWrite(property);
 					ReplaceDeferredDefaultValue(styleContext, specificity);
-					SetValueCoreAfterCoerce(property, styleContext, coerced, attributes, privateAttributes, specificity, styleRequest: value, refreshOnQueue: refreshOnQueue);
+					SetValueCoreAfterCoerce(property, styleContext, coerced, attributes, privateAttributes, specificity, styleRequest: value, refreshOnQueue: refreshOnQueue, pendingWrite: pendingWrite);
 					return;
 				}
 				value = coerced;
@@ -881,11 +893,11 @@ namespace Microsoft.Maui.Controls
 			var context = GetOrCreateContextForWrite(property);
 			ReplaceDeferredDefaultValue(context, specificity);
 			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
-			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
-			if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.Silent) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
+			// Only the object pipeline implements Silent, SuppressBindingWriteBack and RaiseOnEqual.
+			if (context.IsTyped && !pendingWrite.IsGuarded && (privateAttributes & (SetValuePrivateFlags.Silent | SetValuePrivateFlags.SuppressBindingWriteBack)) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
 				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity, refreshOnQueue);
 			else
-				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity, refreshOnQueue: refreshOnQueue);
+				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity, refreshOnQueue: refreshOnQueue, pendingWrite: pendingWrite);
 		}
 
 		bool RetainsStyleRequest(BindableProperty property, SetterSpecificity specificity, bool animationCommit = false)
@@ -1112,9 +1124,13 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, IBinding refreshOnQueue = null)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, IBinding refreshOnQueue = null, TypedBindingBase.PendingTargetWrite pendingWrite = default)
 		{
+			if (!pendingWrite.IsCurrent)
+				return;
+
 			bool currentlyApplying = _applying;
+			bool suppressBindingWriteBack = (privateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack) != 0;
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
 			{
@@ -1122,9 +1138,11 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				var pending = new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay, styleRequest, onlyIfNull: onlyIfNull)
+				var pending = new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay, styleRequest,
+					onlyIfNull: onlyIfNull, suppressBindingWriteBack: suppressBindingWriteBack)
 				{
-					IsValueProjection = isValueProjection
+					IsValueProjection = isValueProjection,
+					PendingWrite = pendingWrite
 				};
 				if (isValueProjection)
 					context.EnqueueValueProjection(pending);
@@ -1137,18 +1155,18 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
-				SetValueObjectGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest, isValueProjection, onlyIfNull);
+				SetValueObjectGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest, isValueProjection, onlyIfNull, suppressBindingWriteBack);
 			}
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull)
+		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull, bool suppressBindingWriteBack)
 		{
 			(BindableContextAttributes Attributes, IBinding Binding) settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest: styleRequest, isValueProjection: isValueProjection, onlyIfNull: onlyIfNull);
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest: styleRequest, isValueProjection: isValueProjection, onlyIfNull: onlyIfNull, suppressBindingWriteBack: suppressBindingWriteBack);
 				if (context.DelayedSetters is { } delayQueue)
 					ApplyDelayedSetters(delayQueue, silent);
 			}
@@ -1224,16 +1242,16 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, bool suppressBindingWriteBack = false)
 		{
 			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
 			if (context.IsTyped)
-				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection, onlyIfNull);
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection, onlyIfNull, suppressBindingWriteBack);
 			else
-				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection, onlyIfNull);
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection, onlyIfNull, suppressBindingWriteBack);
 		}
 
-		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection, object styleRequest, bool isValueProjection, bool onlyIfNull)
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection, object styleRequest, bool isValueProjection, bool onlyIfNull, bool suppressBindingWriteBack)
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
@@ -1426,7 +1444,7 @@ namespace Microsoft.Maui.Controls
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				// Animated values are presentation only: they never reach a binding source.
-				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
+				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation && !suppressBindingWriteBack)
 				{
 					_applying = true;
 					try
@@ -2610,6 +2628,7 @@ namespace Microsoft.Maui.Controls
 			Converted = 1 << 4,
 			Validated = 1 << 5,
 			AnimationCommit = 1 << 6,
+			SuppressBindingWriteBack = 1 << 7,
 			Default = None
 		}
 
@@ -2646,15 +2665,17 @@ namespace Microsoft.Maui.Controls
 			public readonly SetterSpecificity Specificity;
 			public readonly bool CoerceOnReplay;
 			public readonly object StyleRequest;
+			public readonly bool SuppressBindingWriteBack;
 			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
 			public bool IsCanceled;
 			public bool IsValueProjection;
+			public TypedBindingBase.PendingTargetWrite PendingWrite;
 
 			public bool TryPrepareWrite() =>
 				(Specificity != SetterSpecificity.Animation || Context.StillHoldsAnimationFrame(_animationVersion))
 				&& (!OnlyIfNull || PrepareNullSlotWrite(Context, Specificity, Value));
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay, object styleRequest, Microsoft.Maui.Controls.Animations.IAnimationHoldOwner animationOwner = null, bool onlyIfNull = false)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay, object styleRequest, Microsoft.Maui.Controls.Animations.IAnimationHoldOwner animationOwner = null, bool onlyIfNull = false, bool suppressBindingWriteBack = false)
 			{
 				Property = property;
 				Context = context;
@@ -2666,6 +2687,7 @@ namespace Microsoft.Maui.Controls
 				StyleRequest = styleRequest;
 				AnimationOwner = animationOwner;
 				OnlyIfNull = onlyIfNull;
+				SuppressBindingWriteBack = suppressBindingWriteBack;
 				if (specificity == SetterSpecificity.Animation)
 					_animationVersion = context.AnimationVersion;
 			}
