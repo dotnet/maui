@@ -2,7 +2,9 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -77,11 +79,18 @@ namespace Microsoft.Maui.Platform
 		}
 	}
 
+	// XAML {Binding} on this .NET type needs CsWinRT-generated property metadata under NativeAOT.
 	[WinRT.GeneratedBindableCustomProperty]
 	internal partial class NavigationViewItemViewModel : INotifyPropertyChanged
 	{
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(NavigationViewItemViewModel))]
+		public NavigationViewItemViewModel()
+		{
+		}
+
 		public event PropertyChangedEventHandler? PropertyChanged;
 
+		volatile DispatcherQueue? _dispatcher = DispatcherQueue.GetForCurrentThread();
 		object? _content;
 		bool _isSelected;
 		bool _isEnabled;
@@ -133,10 +142,10 @@ namespace Microsoft.Maui.Platform
 			set { this.SetProperty(ref _accessibilityView, value, OnPropertyChanged); }
 		}
 
-		public WBrush? Foreground => GetForeground(SelectedForeground, UnselectedForeground);
-
-		internal WBrush? GetForeground(WBrush? selected, WBrush? unselected) =>
-			IconColor ?? (!IsEnabled && DisabledForeground is not null ? DisabledForeground : (IsSelected ? selected : unselected));
+		public WBrush? Foreground
+		{
+			get => IconColor ?? (!IsEnabled && DisabledForeground is not null ? DisabledForeground : (IsSelected ? SelectedForeground : UnselectedForeground));
+		}
 
 		public WBrush? Background
 		{
@@ -148,9 +157,6 @@ namespace Microsoft.Maui.Platform
 			get => _data?.GetTargetOrDefault();
 			set => _data = value is null ? null : new(value);
 		}
-
-		// Snapshots rely on Data replacing this reference instead of retargeting it.
-		internal WeakReference<object>? DataReference => _data;
 
 		public ObservableCollection<NavigationViewItemViewModel>? MenuItemsSource
 		{
@@ -250,20 +256,7 @@ namespace Microsoft.Maui.Platform
 		void UpdateForeground()
 		{
 			OnPropertyChanged(nameof(Foreground));
-			UpdateIconForeground();
-		}
 
-		internal void SetTabForegroundAndNotify(bool selected, WBrush? value)
-		{
-			if (selected)
-				_selectedForeground = value;
-			else
-				_unselectedForeground = value;
-			OnPropertyChanged(nameof(Foreground));
-		}
-
-		internal void UpdateIconForeground()
-		{
 			if (Icon is WIconElement bi)
 			{
 				if (Foreground is null)
@@ -339,7 +332,18 @@ namespace Microsoft.Maui.Platform
 		void OnPropertyChanged(string args) =>
 			OnPropertyChanged(new PropertyChangedEventArgs(args));
 
-		void OnPropertyChanged(PropertyChangedEventArgs args) =>
+		internal void SetDispatcherQueue(DispatcherQueue dispatcher) => _dispatcher = dispatcher;
+
+		void OnPropertyChanged(PropertyChangedEventArgs args)
+		{
+			// Bindings also subscribe through WinRT; dispatch the notification, not the write.
+			if (_dispatcher is { HasThreadAccess: false } dispatcher)
+			{
+				dispatcher.TryEnqueue(() => OnPropertyChanged(args));
+				return;
+			}
+
 			PropertyChanged?.Invoke(this, args);
+		}
 	}
 }
