@@ -11,23 +11,64 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	public static class AttributedTextExtensions
 	{
+		// Core Text can render the standard strikethrough attribute itself (undocumented), but it
+		// does not inherit the CGContext fill used by the canvas. Combining the standard key with
+		// the canvas decoration pass would also paint the strike twice, darkening translucent text.
+		// The canvas path tags runs with this private marker and draws the decoration itself; the
+		// public conversion keeps the standard key for UIKit/AppKit consumers.
+		internal static readonly NSString MauiStrikethroughAttribute = new("org.dotnet.maui.graphics.strikethrough");
+
 		public static NSAttributedString AsNSAttributedString(
 			this IAttributedText target,
 			IFont contextFont = null,
 			float contextFontSize = 12f,
 			string contextFontColor = null,
 			bool coreTextCompatible = false)
+			=> CreateAttributedString(target, contextFont, contextFontSize, contextFontColor, coreTextCompatible, forCanvas: false);
+
+		internal static NSAttributedString AsNSAttributedStringForCanvas(
+			this IAttributedText target,
+			IFont contextFont = null,
+			float contextFontSize = 12f,
+			string contextFontColor = null)
+			=> CreateAttributedString(target, contextFont, contextFontSize, contextFontColor, coreTextCompatible: true, forCanvas: true);
+
+		static NSAttributedString CreateAttributedString(
+			IAttributedText target,
+			IFont contextFont,
+			float contextFontSize,
+			string contextFontColor,
+			bool coreTextCompatible,
+			bool forCanvas)
 		{
 			if (target != null)
 			{
 				var defaultAttributes = GetDefaultAttributes(contextFont, contextFontSize, contextFontColor);
 				var attributedString = new NSMutableAttributedString(target.Text, defaultAttributes);
 
-				if (target.Runs != null)
+				var runs = target.Runs;
+				if (runs != null)
 				{
-					foreach (var run in target.Runs)
+					if (Text.AttributedTextExtensions.NeedsAttributeRangeComposition(runs))
 					{
-						HandleRun(attributedString, run, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
+						var start = 0;
+						var length = target.Text.Length;
+						while (start < length)
+						{
+							var end = Text.AttributedTextExtensions.GetAttributeRangeEnd(runs, start, length, out var attributes);
+							if (attributes != null)
+								AddAttributes(attributedString, attributes, start, end - start, contextFont, contextFontSize, contextFontColor, coreTextCompatible, forCanvas);
+
+							start = end;
+						}
+					}
+					else
+					{
+						for (var i = 0; i < runs.Count; i++)
+						{
+							var run = runs[i];
+							AddAttributes(attributedString, run.Attributes, run.Start, run.Length, contextFont, contextFontSize, contextFontColor, coreTextCompatible, forCanvas);
+						}
 					}
 				}
 
@@ -35,17 +76,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 
 			return null;
-		}
-
-		private static void HandleRun(
-			NSMutableAttributedString attributedString,
-			IAttributedTextRun section,
-			IFont contextFont = null,
-			float contextFontSize = 12f,
-			string contextFontColor = null,
-			bool coreTextCompatible = false)
-		{
-			AddAttributes(attributedString, section.Attributes, section.Start, section.Length, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
 		}
 
 		private static CTStringAttributes GetDefaultAttributes(
@@ -70,10 +100,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			Text.ITextAttributes attributes,
 			int start,
 			int length,
-			IFont contextFont = null,
-			float contextFontSize = 12f,
-			string contextFontColor = null,
-			bool coreTextCompatible = false)
+			IFont contextFont,
+			float contextFontSize,
+			string contextFontColor,
+			bool coreTextCompatible,
+			bool forCanvas)
 		{
 			var ctattributes = new CTStringAttributes();
 
@@ -118,6 +149,20 @@ namespace Microsoft.Maui.Graphics.Platform
 			attributedString.AddAttributes(ctattributes, new NSRange(start, length));
 
 			NSMutableDictionary dictionary = null;
+
+			// CTStringAttributes has no strikethrough property, so the attribute goes on the platform
+			// dictionary with the same single style the underline uses. The canvas path uses a private
+			// marker because Core Text would otherwise render the standard key a second time and ignore
+			// the context fill; the public conversion keeps the standard key.
+			if (attributes.GetStrikethrough())
+			{
+				if (dictionary == null)
+					dictionary = new NSMutableDictionary();
+				dictionary.Add(
+					forCanvas ? MauiStrikethroughAttribute : NSStringAttributeKey.StrikethroughStyle,
+					NSNumber.FromInt32((int)NSUnderlineStyle.Single));
+			}
+
 #if MONOMAC
 #if DEBUG
 			var previousCheckStatus = NSApplication.CheckForIllegalCrossThreadCalls;
