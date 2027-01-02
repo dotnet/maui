@@ -496,7 +496,7 @@ namespace Microsoft.Maui.DeviceTests
 				Text = "Title",
 				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 10)
 			};
-			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			var handler = await CreateHandlerAsync<LegacyImageGroupButtonHandler>(button);
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var platform = handler.PlatformView;
