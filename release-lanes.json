@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scope": "release-rollover-trial/wfdiverge-base-20270102",
+  "releaseBand": "11.0.1xx",
+  "sr": 3,
+  "fixBranch": "release-rollover-trial/wfdiverge-base-20270102/main",
+  "featureBranch": "release-rollover-trial/wfdiverge-base-20270102/features",
+  "pullRequest": 42912,
+  "plan": {
+    "mergeSha": "eb149fe142c228fef905b82084fc49167a404f69",
+    "candidateSha": "20221555cda3c5ce64c65d5ee3228992580a2ded",
+    "normalizedSha": "6ef6e80fc81f006e7fe010b1fb7caf1e7bb82b9c",
+    "servicingSha": "ccd73552c78550e85ed7e20a920ad795b46c98ca",
+    "nextCandidateSha": "6ef6e80fc81f006e7fe010b1fb7caf1e7bb82b9c"
+  }
+}
