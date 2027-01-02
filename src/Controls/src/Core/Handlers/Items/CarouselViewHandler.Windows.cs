@@ -453,7 +453,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool CanScrollAfterLoopReset(ScrollToRequestEventArgs args, LoopableCollectionView source)
 		{
 			if (args.Mode == ScrollToMode.Position)
-				return args.Index >= 0 && args.Index < source.Count;
+				return args.Index >= 0 && args.Index < source.RealCount;
 
 			for (int index = 0, count = source.RealCount; index < count; index++)
 			{

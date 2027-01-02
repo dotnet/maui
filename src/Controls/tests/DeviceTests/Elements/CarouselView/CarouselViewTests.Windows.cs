@@ -610,6 +610,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task EnablingLoopThenRemovingDeferredScrollTargetStillAllowsBackwardWrap()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems()[..4]);
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				carouselView.Loop = true;
+				carouselView.ScrollTo(items.Count - 1, animate: false);
+				items.RemoveAt(items.Count - 1);
+
+				await AssertEventually(
+					() => GetCenteredPhysicalPosition(handler, scrollViewer, 0) >= items.Count,
+					timeout: 3000,
+					message: "The surviving selection was not centered in a repeated cycle.");
+				var index = GetCenteredPhysicalPosition(handler, scrollViewer, 0);
+				var itemWidth = GetItemLength(GetItemContainer(handler, index), ItemsLayoutOrientation.Horizontal);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset - itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, items.Count - 1);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
