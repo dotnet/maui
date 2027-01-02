@@ -787,7 +787,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var currentPosition = ItemsView.Position;
 
 			if (currentPosition != position)
+			{
+				// Track the collection's move so an app write back to the old index supersedes the request.
+				if (_isPositionUpdateFromCollection && _scrollAfterLoopReset.Request is not null)
+					_scrollAfterLoopReset.Position = position;
+
 				ItemsView.Position = position;
+			}
 		}
 
 		void SetCarouselViewCurrentItem(int carouselPosition, bool fromPositionMapper = false)

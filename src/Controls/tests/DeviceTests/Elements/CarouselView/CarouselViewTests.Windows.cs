@@ -612,6 +612,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EnablingLoopThenPrependingAndSelectingFirstItemSupersedesDeferredScroll()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var firstItem = new object();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				carouselView.Loop = true;
+				carouselView.ScrollTo(3, animate: false);
+				items.Insert(0, firstItem);
+				Assert.Equal(1, carouselView.Position);
+				carouselView.Position = 0;
+
+				Assert.True(await WaitForCenteredPositionAsync(handler, scrollViewer, 0) >= items.Count);
+				Assert.Same(firstItem, carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task EnablingLoopThenScrollingFromPositionChangedHonorsNewerRequest()
 		{
 			SetupBuilder();
