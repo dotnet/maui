@@ -1,10 +1,8 @@
 ﻿#nullable enable
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.UI.Xaml.Media.Imaging;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
 namespace Microsoft.Maui
@@ -19,47 +17,27 @@ namespace Microsoft.Maui
 			if (imageSource.IsEmpty)
 				return null;
 
-			if (!UriImageLoader.CanLoad(imageSource))
+			// TODO: use a real caching library with the URI
+			if (imageSource is not IStreamImageSource streamImageSource)
 				throw new InvalidOperationException("Unable to load URI as a stream.");
-
-			// Read on the calling thread: the image source may be a bindable object.
-			var uri = imageSource.Uri;
 
 			try
 			{
-				var cachingEnabled = imageSource.CachingEnabled;
-				var cacheValidity = imageSource.CacheValidity;
-				var fetch = UriImageLoader.GetCustomFetch(imageSource);
-				var bytes = await UriImageLoader.RunLoadAsync(
-					imageSource,
-					token => Loader.LoadAsync(uri, cachingEnabled, cacheValidity, fetch, token),
-					cancellationToken);
-
-				// A newer load may have started meanwhile: do not decode an image that is not shown.
+				using var stream = await streamImageSource.GetStreamAsync(cancellationToken);
 				cancellationToken.ThrowIfCancellationRequested();
 
-				var image = new BitmapImage();
+				if (stream == null)
+					throw new InvalidOperationException("Unable to load image stream.");
 
-				try
-				{
-					using var stream = new MemoryStream(bytes, writable: false);
-					using var ras = stream.AsRandomAccessStream();
-					await image.SetSourceAsync(ras);
-				}
-				catch (Exception) when (!cancellationToken.IsCancellationRequested)
-				{
-					// The data could not be decoded: do not keep it in the cache.
-					Loader.Invalidate(uri, bytes);
-					throw;
-				}
+				var image = await ImageSourceExtensions.DecodeBitmapImageAsync(stream, cancellationToken);
 
 				var result = new ImageSourceServiceResult(image);
 
 				return result;
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 			{
-				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", uri);
+				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", imageSource.Uri);
 				throw;
 			}
 		}

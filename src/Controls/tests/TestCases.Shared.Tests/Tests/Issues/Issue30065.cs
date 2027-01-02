@@ -1,4 +1,3 @@
-#if TEST_FAILS_ON_CATALYST  // Issue Link - https://github.com/dotnet/maui/issues/30163
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -22,4 +21,3 @@ public class Issue30065 : _IssuesUITest
 		VerifyScreenshot();
 	}
 }
-#endif

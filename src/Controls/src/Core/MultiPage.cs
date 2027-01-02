@@ -16,19 +16,15 @@ namespace Microsoft.Maui.Controls
 	public abstract class MultiPage<[DynamicallyAccessedMembers(BindableProperty.DeclaringTypeMembers | BindableProperty.ReturnTypeMembers)] T> : Page, IViewContainer<T>, IPageContainer<T>, IItemsView<T>, IMultiPageController<T> where T : Page
 	{
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
-		[BindableProperty<IEnumerable>]
-		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(MultiPage<>), null);
+		public static readonly BindableProperty ItemsSourceProperty = BindableProperty.Create(nameof(ItemsSource), typeof(IEnumerable), typeof(MultiPage<>), null);
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
-		[BindableProperty<DataTemplate>]
-		public static readonly BindableProperty ItemTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(MultiPage<>), null);
+		public static readonly BindableProperty ItemTemplateProperty = BindableProperty.Create(nameof(ItemTemplate), typeof(DataTemplate), typeof(MultiPage<>), null);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
-		[BindableProperty<object>(DefaultBindingMode = BindingMode.TwoWay)]
-		public static readonly BindableProperty SelectedItemProperty = BindableProperty<object>.CreateCompatible(nameof(SelectedItem), typeof(MultiPage<>), null, BindingMode.TwoWay);
+		public static readonly BindableProperty SelectedItemProperty = BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(MultiPage<>), null, BindingMode.TwoWay);
 
-		[BindableProperty<int>]
-		internal static readonly BindableProperty IndexProperty = BindableProperty<int>.CreateCompatible("Index", typeof(Page), -1);
+		internal static readonly BindableProperty IndexProperty = BindableProperty.Create("Index", typeof(int), typeof(Page), -1);
 
 		readonly ElementCollection<T> _children;
 		readonly TemplatedItemsList<MultiPage<T>, T> _templatedItems;
@@ -46,14 +42,14 @@ namespace Microsoft.Maui.Controls
 
 		public IEnumerable ItemsSource
 		{
-			get { return GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty); }
-			set { SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value); }
+			get { return (IEnumerable)GetValue(ItemsSourceProperty); }
+			set { SetValue(ItemsSourceProperty, value); }
 		}
 
 		public DataTemplate ItemTemplate
 		{
-			get { return GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty); }
-			set { SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, value); }
+			get { return (DataTemplate)GetValue(ItemTemplateProperty); }
+			set { SetValue(ItemTemplateProperty, value); }
 		}
 
 		public object SelectedItem
@@ -98,6 +94,13 @@ namespace Microsoft.Maui.Controls
 				
 				_current = value;
 
+#if ANDROID
+				if (this is TabbedPage)
+				{
+					(this.Window as Window)?.NotifyNavigationStateChanged();
+				}
+#endif
+
 				previousPage?.SendDisappearing();
 
 				OnPropertyChanged();
@@ -123,9 +126,7 @@ namespace Microsoft.Maui.Controls
 
 		protected abstract T CreateDefault(object item);
 
-		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
-
-		private protected override bool OnFrameworkBackButtonPressed()
+		protected override bool OnBackButtonPressed()
 		{
 			if (CurrentPage != null)
 			{
@@ -134,7 +135,7 @@ namespace Microsoft.Maui.Controls
 					return true;
 			}
 
-			return base.OnFrameworkBackButtonPressed();
+			return base.OnBackButtonPressed();
 		}
 
 		protected override void OnChildAdded(Element child)
@@ -192,7 +193,7 @@ namespace Microsoft.Maui.Controls
 			if (page == null)
 				throw new ArgumentNullException(nameof(page));
 
-			return page.GetValue((BindableProperty<int>)IndexProperty);
+			return (int)page.GetValue(IndexProperty);
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -212,7 +213,7 @@ namespace Microsoft.Maui.Controls
 			if (page == null)
 				throw new ArgumentNullException(nameof(page));
 
-			page.SetValue((BindableProperty<int>)IndexProperty, index);
+			page.SetValue(IndexProperty, index);
 		}
 
 		void OnChildrenChanged(object sender, NotifyCollectionChangedEventArgs e)
