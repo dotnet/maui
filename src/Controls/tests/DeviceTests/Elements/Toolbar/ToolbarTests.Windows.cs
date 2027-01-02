@@ -409,7 +409,8 @@ namespace Microsoft.Maui.DeviceTests
 				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
 				{
 					var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
-					var button = Assert.IsType<AppBarButton>(((MauiToolbar)toolbar.Handler.PlatformView).CommandBar.PrimaryCommands[0]);
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
 
 					if (!optIn)
 					{
@@ -422,13 +423,18 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(icon.ShowAsMonochrome);
 					Assert.Equal(Graphics.Colors.Blue.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(icon.Foreground).Color);
 
+					// Changing IconColor can rebuild the toolbar commands.
 					NavigationPage.SetIconColor(page, Graphics.Colors.Red);
-					await AssertionExtensions.AssertEventually(() => button.Icon is BitmapIcon updated &&
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: BitmapIcon updated } &&
 						updated.Foreground is UI.Xaml.Media.SolidColorBrush brush &&
-						brush.Color == Graphics.Colors.Red.ToWindowsColor());
+						brush.Color == Graphics.Colors.Red.ToWindowsColor(),
+						message: "The current toolbar command did not pick up the red tint.");
 
 					NavigationPage.SetIconColor(page, null);
-					await AssertionExtensions.AssertEventually(() => button.Icon is null && button.Content is UI.Xaml.Controls.Image);
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: null, Content: UI.Xaml.Controls.Image },
+						message: "The current toolbar command did not restore the untinted image.");
 				});
 			}
 			finally
