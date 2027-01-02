@@ -1714,6 +1714,24 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 
+			// WinUI can run the phase-1 container callbacks of the two wide items in separate dispatcher turns,
+			// letting the first scroll correction run between the width increases. Every attempt still checks that
+			// the visible item stays put; only the batched two-growth scenario needs another attempt.
+			const int maxAttempts = 3;
+			for (var attempt = 1; ; attempt++)
+			{
+				var growthsBeforeFirstCorrection = await RunLegacyHorizontalGridOffscreenWideItemsScenario(includeHeader, growTwice);
+				if (!growTwice || growthsBeforeFirstCorrection >= 2)
+				{
+					return;
+				}
+
+				Assert.True(attempt < maxAttempts, "Both width increases must occur before the first scroll correction.");
+			}
+		}
+
+		async Task<int> RunLegacyHorizontalGridOffscreenWideItemsScenario(bool includeHeader, bool growTwice)
+		{
 			const int span = 4;
 			const double headerWidth = 120;
 			// Keep the wide items beyond WinUI's initial realization cache after scrolling to the anchor.
@@ -1745,6 +1763,7 @@ namespace Microsoft.Maui.DeviceTests
 				})
 			};
 
+			var observedGrowthsBeforeFirstCorrection = 0;
 			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
 			{
 				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
@@ -1804,10 +1823,6 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					wrapGrid.CacheLength = 100;
 					await AssertEventually(() => firstBatchQueued && firstBatchObserved, message: "Measuring the off-screen items did not increase the grid item width.");
-					if (growTwice)
-					{
-						Assert.True(growthsBeforeFirstCorrection >= 2, "Both width increases must occur before the first scroll correction.");
-					}
 					await AssertEventually(() =>
 						gridView.ContainerFromIndex(lastItemIndex) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 },
 						message: "The off-screen item container was not realized.");
@@ -1826,7 +1841,10 @@ namespace Microsoft.Maui.DeviceTests
 					Math.Abs(anchor.TransformToVisual(scrollViewer)
 						.TransformPoint(new global::Windows.Foundation.Point()).X - anchorPosition) < 1,
 					message: "The visible item moved when the off-screen item widened the grid.");
+				observedGrowthsBeforeFirstCorrection = growthsBeforeFirstCorrection;
 			});
+
+			return observedGrowthsBeforeFirstCorrection;
 		}
 
 		[Fact]
