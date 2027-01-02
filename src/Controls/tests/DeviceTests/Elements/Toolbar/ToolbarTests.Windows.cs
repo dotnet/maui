@@ -348,6 +348,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "Toolbar item image icon uses IconColor only when opted in")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ToolbarItemImageIconUsesIconColorOnlyWhenOptedIn(bool optIn)
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, optIn);
+
+			try
+			{
+				SetupBuilder();
+				var page = new ContentPage()
+				{
+					ToolbarItems =
+					{
+						new ToolbarItem() { IconImageSource = "red.png" }
+					}
+				};
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+				{
+					var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
+					var button = Assert.IsType<AppBarButton>(((MauiToolbar)toolbar.Handler.PlatformView).CommandBar.PrimaryCommands[0]);
+
+					if (!optIn)
+					{
+						Assert.Null(button.Icon);
+						Assert.IsType<UI.Xaml.Controls.Image>(button.Content);
+						return;
+					}
+
+					var icon = Assert.IsType<BitmapIcon>(button.Icon);
+					Assert.True(icon.ShowAsMonochrome);
+					Assert.Equal(Graphics.Colors.Blue.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(icon.Foreground).Color);
+
+					NavigationPage.SetIconColor(page, Graphics.Colors.Red);
+					await AssertionExtensions.AssertEventually(() => button.Icon is BitmapIcon updated &&
+						updated.Foreground is UI.Xaml.Media.SolidColorBrush brush &&
+						brush.Color == Graphics.Colors.Red.ToWindowsColor());
+
+					NavigationPage.SetIconColor(page, null);
+					await AssertionExtensions.AssertEventually(() => button.Icon is null && button.Content is UI.Xaml.Controls.Image);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
 		[Fact(DisplayName = "Toolbar Default Label Position With Images")]
 		public async Task ToolbarDefaultLabelPositionOnlyImages()
 		{
