@@ -105,7 +105,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_fontManager = context.Shell.RequireFontManager();
 
-			_keyboardWillHideObserver = UIKeyboard.Notifications.ObserveWillHide(OnKeyboardWillHide);
+			_keyboardWillHideObserver = ObserveKeyboardWillHide(new WeakReference<ShellPageRendererTracker>(this));
 		}
 
 		public void OnFlyoutBehaviorChanged(FlyoutBehavior behavior)
@@ -1586,6 +1586,15 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_context?.Shell?.Toolbar is not null)
 				_context.Shell.Toolbar.PropertyChanged -= OnToolbarPropertyChanged;
 		}
+
+		// The notification center outlives this tracker, so its observer must not keep the tracker, and through it
+		// the Shell and its window, alive when the tracker isn't disposed (for example when the window is destroyed).
+		static NSObject ObserveKeyboardWillHide(WeakReference<ShellPageRendererTracker> weakTracker) =>
+			UIKeyboard.Notifications.ObserveWillHide((sender, e) =>
+			{
+				if (weakTracker.TryGetTarget(out var tracker))
+					tracker.OnKeyboardWillHide(sender, e);
+			});
 
 		void OnKeyboardWillHide(object? sender, UIKeyboardEventArgs e)
 		{
