@@ -423,7 +423,8 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				item.PropertyChanged += OnShellItemPropertyChanged;
 				_trackedShellSections.Add(item);
-				items.Add(GetTabItem(item));
+				if (GetTabItem(item) is BaseShellItem tabItem)
+					items.Add(tabItem);
 			}
 
 			object? selectedItem = null;
@@ -543,7 +544,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		}
 
 		// An implicit section only wraps a ShellContent, which the tab then represents
-		static BaseShellItem GetTabItem(ShellSection shellSection)
+		static BaseShellItem? GetTabItem(ShellSection shellSection)
 		{
 			// Not "?:", it would convert the ShellContent back to its ShellSection with the implicit operator
 			if (Routing.IsImplicit(shellSection))

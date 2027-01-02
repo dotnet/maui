@@ -1371,6 +1371,31 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task TabBarCanReplaceClearedContentInSelectedImplicitSection()
+		{
+			SetupBuilder();
+
+			var original = new ShellContent { Title = "Original", Content = new ContentPage() };
+			var replacement = new ShellContent { Title = "Replacement", Content = new ContentPage() };
+			var tabBar = new TabBar { Items = { new ShellContent { Title = "Other", Content = new ContentPage() }, original } };
+			var section = tabBar.Items[1];
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var navView = (MauiNavigationView)tabBar.Handler.PlatformView;
+				tabBar.CurrentItem = section;
+				await AssertEventually(() => (navView.SelectedItem as NavigationViewItemViewModel)?.Data == original);
+
+				section.Items.Clear();
+				await AssertEventually(() => GetNavigationViewItem(navView, original) is null);
+
+				section.Items.Add(replacement);
+				await AssertEventually(() => Equals(GetNavigationViewItem(navView, replacement)?.Content, replacement.Title));
+			});
+		}
+
 		[Theory(DisplayName = "TabBar Title Follows Runtime Changes")]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
