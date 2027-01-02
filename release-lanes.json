@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scope": "release-rollover-trial/newwf-base-20270102",
+  "releaseBand": "11.0.1xx",
+  "sr": 3,
+  "fixBranch": "release-rollover-trial/newwf-base-20270102/main",
+  "featureBranch": "release-rollover-trial/newwf-base-20270102/features",
+  "pullRequest": 42918,
+  "plan": {
+    "mergeSha": "cb9550e40c7b24a6e61a6fd67920c4a71a933971",
+    "candidateSha": "6f4041ba1eaf2e6675ab0bfc50f11e0a0c2b7c41",
+    "normalizedSha": "fece5b4e9faaf91f419fee18723877c3b9a6fb6e",
+    "servicingSha": "18ab5e84373f468f03bf61c09586c9c45586ed21",
+    "nextCandidateSha": "fece5b4e9faaf91f419fee18723877c3b9a6fb6e"
+  }
+}

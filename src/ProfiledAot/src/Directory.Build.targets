@@ -1,8 +1,0 @@
-<Project>
-  <PropertyGroup>
-    <AndroidPackageFormat>apk</AndroidPackageFormat>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)CommonMethods.cs" />
-  </ItemGroup>
-</Project>
