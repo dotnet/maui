@@ -81,6 +81,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		// UIKit retains gesture recognizers and their targets, so their callbacks must not hold this renderer
 		// strongly: that cycle would keep the renderer, its Shell and its window alive after the window is closed.
+		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The recognizer callbacks only hold a weak reference to the renderer.")]
 		static UIPanGestureRecognizer CreatePanGestureRecognizer(WeakReference<ShellFlyoutRenderer> weakRenderer)
 		{
 			var recognizer = new UIPanGestureRecognizer(pan =>
