@@ -54,6 +54,14 @@ is no parallel lane. Existing `inflight/*` branches are retained as archives and
 are never deleted by automation. Receipts recorded before this change
 (SR1/SR2) still pin their inflight source and reproduce unchanged.
 
+GitHub can refuse to let the Actions token create `net11`-based release branches
+(`Resource not accessible by integration (HTTP 403)`, or a `workflows` scope
+timeout). The automation then stops and prints the exact
+`gh api repos/dotnet/maui/git/refs --method POST ...` command for that branch at
+its prepared commit, which is already on GitHub through the receipt. A maintainer
+runs it with their own credentials and reruns the workflow. The watchdog issue
+includes the same command. Never create the branch at any other commit.
+
 If a candidate merge does not start reconciliation, or reconciliation fails, the
 **Release rollover watchdog** (after every tracking run, plus a weekly sweep) opens an `area-infrastructure` issue for that
 merge commit with the cause and recovery steps.

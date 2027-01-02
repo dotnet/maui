@@ -453,6 +453,11 @@ function Get-PublishingReleaseSource {
                     'push', '--quiet', '--', $roles.repository, "$($prepared.sha):refs/heads/$uploadBranch")
                 $null = Invoke-PublishingApi @('repos/dotnet/maui/git/refs', '--method', 'POST',
                     '-f', "ref=refs/heads/$servicingHead", '-f', "sha=$($prepared.sha)")
+            } catch {
+                # GitHub can refuse the Actions token for net11-based refs; the commit is on GitHub via the receipt.
+                $command = "gh api repos/dotnet/maui/git/refs --method POST -f ref=refs/heads/$servicingHead -f sha=$($prepared.sha)"
+                Write-Host "::error title=Manual release branch creation required::$command"
+                throw "Could not create servicing head '$servicingHead' ($_). A maintainer can create it at the prepared commit, then rerun Prepare signed release publication: $command"
             } finally {
                 $uploaded = @(Get-PublishingRefs $uploadBranch)
                 if ($uploaded.Count) {
