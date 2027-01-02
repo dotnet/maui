@@ -19,6 +19,7 @@ using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -35,6 +36,58 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public async Task DisablingImplicitOverflowTabKeepsMoreEnabled()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupBuilder();
+			var fifth = new ShellContent { Title = "Fifth", Content = new ContentPage() };
+			var sixth = new ShellContent { Title = "Sixth", Content = new ContentPage() };
+			var shell = await CreateShellAsync(shell =>
+			{
+				var bar = new TabBar();
+				for (var i = 1; i <= 4; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				bar.Items.Add(fifth);
+				bar.Items.Add(sixth);
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				var more = renderer.MoreNavigationController;
+				var tabBarItems = renderer.TabBar.Items;
+				Assert.Equal(5, tabBarItems.Length);
+				var moreItem = tabBarItems[^1];
+				Assert.Equal(more.TabBarItem.Handle, moreItem.Handle);
+				Assert.True(moreItem.Enabled);
+
+				fifth.IsEnabled = false;
+				Assert.True(moreItem.Enabled);
+
+				renderer.SelectedViewController = more;
+				var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+				await AssertEventually(() => table.Window is not null && table.VisibleCells.Length == 2);
+
+				var fifthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 0);
+				var sixthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 1);
+				await AssertEventually(() => !fifthRow.UserInteractionEnabled);
+				Assert.True(sixthRow.UserInteractionEnabled);
+
+				fifth.IsEnabled = true;
+				Assert.True(fifthRow.UserInteractionEnabled);
+
+				sixth.IsEnabled = false;
+				Assert.False(sixthRow.UserInteractionEnabled);
+				Assert.True(fifthRow.UserInteractionEnabled);
+				Assert.True(moreItem.Enabled);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

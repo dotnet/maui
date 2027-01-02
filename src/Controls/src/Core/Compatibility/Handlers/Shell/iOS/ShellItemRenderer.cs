@@ -515,9 +515,22 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				var shellSection = (ShellSection)sender;
 				var renderer = RendererForShellContent(shellSection);
-				var index = ViewControllers.ToList().IndexOf(renderer.ViewController);
-				if (TabBar.Items is not null && index >= 0 && index < TabBar.Items.Length)
-					UpdateTabBarItemEnabled(TabBar.Items[index], shellSection.IsEnabled);
+				var viewControllers = ViewControllers;
+				var tabBarItems = TabBar.Items;
+				if (renderer is null || viewControllers is null || tabBarItems is null)
+					return;
+
+				var index = Array.IndexOf(viewControllers, renderer.ViewController);
+				if (index < 0)
+					return;
+
+				// The last native item is the shared More button when the tab bar overflows.
+				var visibleTabs = viewControllers.Length > tabBarItems.Length ? tabBarItems.Length - 1 : tabBarItems.Length;
+				if (index < visibleTabs)
+					UpdateTabBarItemEnabled(tabBarItems[index], shellSection.IsEnabled);
+				else if (tabBarItems.Length > 0 &&
+					MoreNavigationController.TopViewController?.ViewIfLoaded is UITableView { Window: not null })
+					UpdateMoreCellsEnabled();
 			}
 			else if (e.PropertyName == BaseShellItem.BadgeTextProperty.PropertyName ||
 					 e.PropertyName == BaseShellItem.BadgeColorProperty.PropertyName ||
