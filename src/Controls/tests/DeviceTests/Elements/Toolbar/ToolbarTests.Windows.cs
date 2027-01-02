@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,8 +14,9 @@ using Microsoft.Maui.DeviceTests.TestCases;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
-using System.IO;
+using Microsoft.Maui.Storage;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Xunit;
 using Xunit.Sdk;
 
@@ -22,19 +25,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Toolbar)]
 	public partial class ToolbarTests : ControlsHandlerTestBase
 	{
-		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
-		{
-			var commands = GetPlatformToolbar(handler)?.CommandBar?.SecondaryCommands;
-			return split
-				? commands is [AppBarButton first, AppBarSeparator, AppBarButton second] &&
-					first.Label == firstTitle && second.Label == secondTitle
-				: commands is [AppBarButton firstAction, AppBarButton secondAction] &&
-					firstAction.Label == firstTitle && secondAction.Label == secondTitle;
-		}
-
-		object[] GetNativeOverflowIdentity(IElementHandler handler) =>
-			GetPlatformToolbar(handler).CommandBar.SecondaryCommands.Cast<object>().ToArray();
-
 		const string TestPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC";
 
 		[Theory]
@@ -119,6 +109,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Replaced ToolbarItem Commands Do Not Leak")]
+		public async Task ReplacedToolbarItemCommandsDoNotLeak()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			var replacedCommands = new List<WeakReference>();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				var commandBar = CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar;
+
+				for (int i = 0; i < 3; i++)
+				{
+					replacedCommands.Add(new WeakReference(((AppBarButton)commandBar.PrimaryCommands[0]).Command));
+					toolbar.ToolbarItems = new[] { item };
+				}
+			});
+
+			// The long-lived ToolbarItem must not keep the commands of rebuilt toolbar buttons alive
+			await AssertionExtensions.WaitForGC(replacedCommands.ToArray());
+			GC.KeepAlive(item);
+		}
+
+		[Fact(DisplayName = "ToolbarItem IsEnabled Updates Button After GC")]
+		public async Task ToolbarItemIsEnabledUpdatesButtonAfterGC()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			AppBarButton button = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				button = (AppBarButton)CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar.PrimaryCommands[0];
+				Assert.True(button.IsEnabled);
+			});
+
+			for (int i = 0; i < 3; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				item.IsEnabled = false;
+				Assert.False(button.IsEnabled);
+				item.IsEnabled = true;
+				Assert.True(button.IsEnabled);
+			});
+		}
+
 		sealed class WindowsTitleIconService : IImageSourceService<IFontImageSource>
 		{
 			public Task<IImageSourceServiceResult<UI.Xaml.Media.ImageSource>> Result { get; set; }
@@ -130,6 +173,81 @@ namespace Microsoft.Maui.DeviceTests
 				LoadCount++;
 				return Result;
 			}
+		}
+
+		[Fact]
+		public async Task TextOnlyToolbarBadgeUsesNativeLabel()
+		{
+			SetupBuilder();
+
+			var item = new ToolbarItem { Text = "Notes", BadgeText = "3" };
+			var navPage = new NavigationPage(new ContentPage { ToolbarItems = { item } });
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+			{
+				var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var initialButton = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+
+				Assert.Equal("Notes", initialButton.Label);
+				Assert.Null(initialButton.Content);
+
+				// The toolbar can rebuild its AppBarButtons while the page settles, so poll the current button.
+				var button = await WaitForTextOnlyToolbarBadge(commandBar, initialButton, 3);
+				Assert.Equal("Notes", button.Label);
+				Assert.Null(button.Content);
+
+				item.BadgeText = null;
+				await AssertionExtensions.AssertEventually(() => button.GetFirstDescendant<InfoBadge>() is null);
+
+				var unloaded = button.OnUnloadedAsync();
+				commandBar.PrimaryCommands.RemoveAt(0);
+				await unloaded;
+
+				var loaded = button.OnLoadedAsync();
+				commandBar.PrimaryCommands.Insert(0, button);
+				await loaded;
+
+				Assert.Null(button.GetFirstDescendant<InfoBadge>());
+				Assert.Equal("Notes", button.Label);
+
+				item.BadgeText = "7";
+				await AssertionExtensions.AssertEventually(() =>
+					button.GetFirstDescendant<InfoBadge>() is { Value: 7, ActualWidth: > 0 });
+			});
+		}
+
+		static async Task<AppBarButton> WaitForTextOnlyToolbarBadge(CommandBar commandBar, AppBarButton initialButton, int expectedValue)
+		{
+			static bool HasBadge(AppBarButton button, int value) =>
+				button.IsLoaded && button.GetFirstDescendant<InfoBadge>() is { ActualWidth: > 0 } badge && badge.Value == value;
+
+			try
+			{
+				await AssertionExtensions.AssertEventually(() =>
+					commandBar.PrimaryCommands.Count > 0 &&
+					commandBar.PrimaryCommands[0] is AppBarButton current &&
+					HasBadge(current, expectedValue));
+			}
+			catch (Exception ex)
+			{
+				static string Describe(AppBarButton button)
+				{
+					var badge = button.GetFirstDescendant<InfoBadge>();
+					return $"IsLoaded={button.IsLoaded}, Label={button.Label}, " +
+						$"Badge={(badge is null ? "none" : $"Value={badge.Value}, Visibility={badge.Visibility}, ActualWidth={badge.ActualWidth}, Parent={badge.Parent?.GetType().Name}")}";
+				}
+
+				var current = commandBar.PrimaryCommands.Count > 0 ? commandBar.PrimaryCommands[0] as AppBarButton : null;
+				throw new XunitException(
+					$"Text-only toolbar badge {expectedValue} was not shown. " +
+					$"PrimaryCommands={commandBar.PrimaryCommands.Count}, CommandBarLoaded={commandBar.IsLoaded}, " +
+					$"InitialButtonIsCurrent={ReferenceEquals(initialButton, current)}; " +
+					$"initial: {Describe(initialButton)}; " +
+					$"current: {(current is null ? "none" : Describe(current))}. {ex.Message}");
+			}
+
+			return (AppBarButton)commandBar.PrimaryCommands[0];
 		}
 
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]
@@ -267,6 +385,117 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(platformCommandBar.DefaultLabelPosition == CommandBarDefaultLabelPosition.Right);
 				return Task.CompletedTask;
 			});
+		}
+
+		[Theory(DisplayName = "Toolbar item image icon uses IconColor only when opted in")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ToolbarItemImageIconUsesIconColorOnlyWhenOptedIn(bool optIn)
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, optIn);
+
+			try
+			{
+				SetupBuilder();
+				var page = new ContentPage()
+				{
+					ToolbarItems =
+					{
+						new ToolbarItem() { IconImageSource = "challenges/red.png" }
+					}
+				};
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+				{
+					var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+
+					if (!optIn)
+					{
+						Assert.Null(button.Icon);
+						Assert.IsType<UI.Xaml.Controls.Image>(button.Content);
+						return;
+					}
+
+					var icon = Assert.IsType<BitmapIcon>(button.Icon);
+					Assert.True(icon.ShowAsMonochrome);
+					var blue = Graphics.Colors.Blue.ToWindowsColor();
+					Assert.Equal(blue, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(icon.Foreground).Color);
+					var bitmap = new RenderTargetBitmap();
+					await AssertHelpers.AssertEventually(async () =>
+					{
+						if (icon.ActualWidth == 0 || icon.ActualHeight == 0 || icon.XamlRoot is null)
+							return false;
+
+						await bitmap.RenderAsync(icon);
+						var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+						for (int i = 0; i < pixels.Length; i += 4)
+						{
+							if (pixels[i] == blue.B && pixels[i + 1] == blue.G &&
+								pixels[i + 2] == blue.R && pixels[i + 3] == blue.A)
+								return true;
+						}
+
+						return false;
+					}, timeout: 5000, message: "The package image did not render in the toolbar icon color.");
+
+					// Changing IconColor can rebuild the toolbar commands.
+					NavigationPage.SetIconColor(page, Graphics.Colors.Red);
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: BitmapIcon updated } &&
+						updated.Foreground is UI.Xaml.Media.SolidColorBrush brush &&
+						brush.Color == Graphics.Colors.Red.ToWindowsColor(),
+						message: "The current toolbar command did not pick up the red tint.");
+
+					NavigationPage.SetIconColor(page, null);
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: null, Content: UI.Xaml.Controls.Image },
+						message: "The current toolbar command did not restore the untinted image.");
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Fact(DisplayName = "Rooted toolbar item image loads with icon tint enabled")]
+		public async Task RootedToolbarItemImageLoadsWithIconTintEnabled()
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.png");
+			AppContext.SetSwitch(switchName, true);
+
+			try
+			{
+				await File.WriteAllBytesAsync(path, Convert.FromBase64String(TestPng));
+				SetupBuilder();
+				var page = new ContentPage();
+				page.ToolbarItems.Add(new ToolbarItem { IconImageSource = path });
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+				{
+					var toolbar = (Toolbar)((IToolbarElement)navPage.Window).Toolbar;
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+					var image = Assert.IsType<UI.Xaml.Controls.Image>(button.Content);
+					await AssertHelpers.AssertEventually(() => image.Source is BitmapImage { PixelWidth: 1 }, timeout: 5000,
+						message: "The rooted toolbar image did not decode from disk.");
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+				File.Delete(path);
+			}
 		}
 
 		[Fact(DisplayName = "Toolbar Default Label Position With Images")]

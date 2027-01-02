@@ -1,4 +1,5 @@
-﻿using System.Collections;
+﻿using System;
+using System.Collections;
 using CoreLocation;
 using MapKit;
 using Microsoft.Maui.Handlers;
@@ -99,6 +100,8 @@ namespace Microsoft.Maui.Maps.Handlers
 			handler.PlatformView.AddElements((IList)map.Elements);
 		}
 
+		void AppendMapElements(IList elements) => PlatformView.AddElements(elements);
+
 		public static void MapMoveToRegion(IMapHandler handler, IMap map, object? arg)
 		{
 			if (arg is MoveToRegionRequest request && request.Region != null)
@@ -113,8 +116,22 @@ namespace Microsoft.Maui.Maps.Handlers
 
 		public void UpdateMapElement(IMapElement element)
 		{
+			// Reinsert at the same level and per-level index; Overlays does not reflect drawing order.
+			var level = MKOverlayLevel.AboveRoads;
+			var index = -1;
+			if (element.MapElementId is IMKOverlay overlay)
+			{
+				index = Array.IndexOf(PlatformView.OverlaysInLevel(level), overlay);
+				if (index < 0)
+				{
+					level = MKOverlayLevel.AboveLabels;
+					index = Array.IndexOf(PlatformView.OverlaysInLevel(level), overlay);
+					if (index < 0)
+						level = MKOverlayLevel.AboveRoads;
+				}
+			}
 			PlatformView.RemoveElements(new[] { element });
-			PlatformView.AddElements(new[] { element });
+			PlatformView.AddElements(new[] { element }, index, level);
 		}
 
 		void MoveToRegion(MapSpan mapSpan, bool animated = true)

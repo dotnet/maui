@@ -24,27 +24,13 @@ namespace Microsoft.Maui.Devices
 			}
 		}
 
-		// The system maps each constant to a vibration effect that the device maker tuned:
-		// ContextClick and SegmentTick play a tick, VirtualKey and Confirm a click,
-		// LongPress a heavy click and Reject a double click.
-		internal static FeedbackConstants ConvertType(HapticFeedbackType type) =>
+		static FeedbackConstants ConvertType(HapticFeedbackType type) =>
 			type switch
 			{
 				HapticFeedbackType.LongPress => FeedbackConstants.LongPress,
-				HapticFeedbackType.Selection => OperatingSystem.IsAndroidVersionAtLeast(34)
-					? FeedbackConstants.SegmentTick
-					: FeedbackConstants.ContextClick,
-				HapticFeedbackType.Success => OperatingSystem.IsAndroidVersionAtLeast(30)
-					? FeedbackConstants.Confirm
-					: FeedbackConstants.VirtualKey,
-				HapticFeedbackType.Warning => FeedbackConstants.LongPress,
-				HapticFeedbackType.Error => OperatingSystem.IsAndroidVersionAtLeast(30)
-					? FeedbackConstants.Reject
-					: FeedbackConstants.LongPress,
-				HapticFeedbackType.MediumImpact => FeedbackConstants.VirtualKey,
-				HapticFeedbackType.HeavyImpact => FeedbackConstants.LongPress,
-				HapticFeedbackType.RigidImpact => FeedbackConstants.VirtualKey,
+#pragma warning disable CA1416 // Introduced in API 23: https://developer.android.com/reference/android/view/HapticFeedbackConstants#CONTEXT_CLICK
 				_ => FeedbackConstants.ContextClick
+#pragma warning restore CA1416
 			};
 	}
 }

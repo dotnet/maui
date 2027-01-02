@@ -18,12 +18,8 @@ namespace Microsoft.Maui
 		double StrokeThickness { get; }
 
 		/// <summary>
-		/// Gets the corner radius for each corner of the button, in device-independent units.
+		/// Gets the corner radius for the button, in device-independent units.
 		/// </summary>
-		/// <remarks>
-		/// A negative value for a corner means the platform's default radius is used for that corner.
-		/// When all four corners are negative, the platform's default button shape is left untouched.
-		/// </remarks>
-		CornerRadius CornerRadius { get; }
+		int CornerRadius { get; }
 	}
 }

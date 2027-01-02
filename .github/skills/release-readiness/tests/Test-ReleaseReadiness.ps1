@@ -5374,18 +5374,18 @@ $configuredInbound.metadata.priorSrRef = '11.0.0'
 $configuredInbound.metadata.targetSrBranch = 'release/11.0.1xx-sr1'
 $configuredInbound.metadata.nextSr = 1
 $configuredInbound.metadata.branchRoles = @{
-    configured = $true; candidateBranch = 'candidate/11.0.1xx-sr1'; inflightBranch = 'inflight/11.0.1xx-sr2'
+    configured = $true; inflightBranch = 'inflight/11.0.1xx-sr2'
 }
 $configuredInbound.regressions = @(@{
     issue = 35003; title = 'Open fix under review'; state = 'OPEN'; classification = 'open-on-main'
     candidateFixPrs = @(@{ number = 35103; baseRef = 'net11'; state = 'OPEN' })
-    recommendedAction = 'Review and manually retarget to candidate'
+    recommendedAction = 'Review and manually retarget to inflight'
 })
 $configuredInbound.summary = @{ 'open-on-main' = 1 }
 $configuredInboundText = Format-MarkdownReport -Data $configuredInbound -RepoUrl 'https://github.com/dotnet/maui' `
     -TrackerKey 'net11-sr1' -MaxBodyBytes 60000
-Assert-Eq -Label "configured populated inbound table directs manual candidate landing" -Expected $true `
-    -Actual ($configuredInboundText -match 'maintainer manually retargets this PR to candidate/11\.0\.1xx-sr1')
+Assert-Eq -Label "configured populated inbound table directs manual inflight landing" -Expected $true `
+    -Actual ($configuredInboundText -match 'maintainer manually retargets this PR to inflight/11\.0\.1xx-sr2')
 Assert-Eq -Label "configured populated inbound table forbids direct net11 fix merge" -Expected $true `
     -Actual ($configuredInboundText -match 'do not merge the individual fix into net11')
 Assert-Eq -Label "configured populated inbound table omits obsolete net11 merge instructions" -Expected $false `

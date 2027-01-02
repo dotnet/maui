@@ -7,6 +7,7 @@ using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -37,6 +38,32 @@ namespace Microsoft.Maui.DeviceTests
 				var image = new Image { Source = canvas, Width = 60, Height = 60 };
 				using var services = new ServiceCollection().BuildServiceProvider();
 				using var bitmap = await image.AssertContainsColor(Colors.Red, new ContextStub(services));
+			});
+
+		[Fact]
+		public Task FlyoutIconTintOverridesGlyphColorWithoutMutatingSource() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var app = MauiApp.CreateBuilder().Build();
+				var provider = app.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var context = new ContextStub(app.Services);
+				var source = new FontImageSourceStub
+				{
+					Glyph = "H",
+					Font = Font.OfSize("Segoe UI", 48),
+					Color = Colors.Red
+				};
+				var icon = new AnimatedIcon();
+				var image = new WImage { Width = 60, Height = 60 };
+
+				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue, cancelSupersededLoads: true);
+				image.Source = Assert.IsType<ImageIconSource>(icon.FallbackIconSource).ImageSource;
+				using var tinted = await image.AssertContainsColor(Colors.Blue, context);
+				Assert.Equal(Colors.Red, source.Color);
+
+				await icon.UpdateFlyoutIconAsync(source, provider);
+				image.Source = Assert.IsType<ImageIconSource>(icon.FallbackIconSource).ImageSource;
+				using var original = await image.AssertContainsColor(Colors.Red, context);
 			});
 
 		[Theory]
