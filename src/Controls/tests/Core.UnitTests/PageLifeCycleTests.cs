@@ -56,8 +56,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var firstPage = new LCPage();
 			var poppedPage = new LCPage();
 
-			NavigationPage navigationPage = new TestNavigationPage(useMaui, firstPage)
+			var navigationPage = new TestNavigationPage(useMaui, firstPage)
 					.AddToTestWindow();
+			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(poppedPage);
 			await navigationPage.PopAsync();
@@ -77,8 +78,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Task pushTask = null;
 			int rootAppearingCount = 0;
 
-			NavigationPage navigationPage = new TestNavigationPage(true, rootPage)
+			var navigationPage = new TestNavigationPage(true, rootPage)
 					.AddToTestWindow();
+			await navigationPage.NavigatingTask;
 			await navigationPage.PushAsync(childPage);
 
 			rootPage.Appearing += (_, _) =>
@@ -103,8 +105,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var firstPage = new LCPage();
 			var poppedPage = new LCPage();
 
-			NavigationPage navigationPage = new TestNavigationPage(useMaui, firstPage)
+			var navigationPage = new TestNavigationPage(useMaui, firstPage)
 					.AddToTestWindow();
+			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(new ContentPage());
 			await navigationPage.PushAsync(new ContentPage());
@@ -352,6 +355,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var navigationPage =
 				new TestNavigationPage(true, previousPage)
 					.AddToTestWindow();
+			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(lcPage);
 
@@ -377,6 +381,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var navigationPage =
 				new TestNavigationPage(true, previousPage)
 					.AddToTestWindow();
+			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(lcPage);
 
@@ -402,6 +407,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var navigationPage =
 				new TestNavigationPage(true, previousPage)
 					.AddToTestWindow();
+			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(lcPage);
 
@@ -447,6 +453,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var thirdPage = new LCPage();
 			var navigationPage = new TestNavigationPage(true, firstPage)
 				.AddToTestWindow();
+			await navigationPage.NavigatingTask;
 
 			// Push two pages
 			await navigationPage.PushAsync(secondPage);
