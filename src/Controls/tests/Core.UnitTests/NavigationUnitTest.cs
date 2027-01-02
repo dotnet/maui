@@ -482,6 +482,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var root = new ContentPage { Title = "Root" };
 			var navPage = new TestNavigationPage(useMaui, root);
+			await navPage.NavigatingTask;
 
 			bool changing = false;
 			navPage.PropertyChanging += (object sender, PropertyChangingEventArgs e) =>
@@ -556,6 +557,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var current = new BackButtonPage();
 			var navPage = new TestNavigationPage(useMaui, current);
+			await navPage.NavigatingTask;
 			await navPage.PushAsync(new ContentPage());
 
 			var emitted = false;
@@ -573,6 +575,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var root = new ContentPage { Title = "Root" };
 			var navPage = new TestNavigationPage(useMaui, root);
+			await navPage.NavigatingTask;
 
 			await navPage.PushAsync(new ContentPage());
 
@@ -590,6 +593,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var root = new BackButtonPage { Title = "Root" };
 			var second = new BackButtonPage() { Handle = true };
 			var navPage = new TestNavigationPage(useMaui, root);
+			await navPage.NavigatingTask;
 
 			await navPage.PushAsync(second);
 
@@ -613,11 +617,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false)]
 		[Theory]
-		public void TestInsertPage(bool useMaui)
+		public async Task TestInsertPage(bool useMaui)
 		{
 			var root = new ContentPage { Title = "Root" };
 			var newPage = new ContentPage();
 			var navPage = new TestNavigationPage(useMaui, root);
+			await navPage.NavigatingTask;
 
 			navPage.Navigation.InsertPageBefore(newPage, navPage.RootPage);
 
@@ -655,6 +660,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var root = new ContentPage { Title = "Root" };
 			var newPage = new ContentPage();
 			var navPage = new TestNavigationPage(useMaui, root);
+			await navPage.NavigatingTask;
 			await navPage.PushAsync(newPage);
 
 			navPage.Navigation.RemovePage(root);
@@ -691,6 +697,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var topPage = new ContentPage { Title = "Top" };
 			var navPage = new TestNavigationPage(useMaui, root);
 			_ = new TestWindow(navPage);
+			await navPage.NavigatingTask;
 
 			await navPage.PushAsync(middlePage);
 			await navPage.PushAsync(topPage);
