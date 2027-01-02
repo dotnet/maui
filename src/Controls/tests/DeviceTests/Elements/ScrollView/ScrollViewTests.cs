@@ -9,6 +9,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -139,6 +140,141 @@ namespace Microsoft.Maui.DeviceTests
 			await AssertionExtensions.WaitForGC(viewReference, handlerReference, platformReference);
 		}
 
+#if !WINDOWS
+		[Fact]
+		public async Task RecreatedHandlerUpdatesOffsetsWithoutRaisingScrolled()
+		{
+			var scrollView = new ScrollView
+			{
+				Content = new Label { HeightRequest = 1000 },
+				HeightRequest = 200
+			};
+			var layout = new Grid { Children = { scrollView } };
+			var scrolledCount = 0;
+			void OnScrolled(object sender, ScrolledEventArgs e) => scrolledCount++;
+			scrollView.Scrolled += OnScrolled;
+
+			SetupBuilder();
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await scrollView.ScrollToAsync(0, 300, false);
+				await WaitAssert(() => scrollView.ScrollY > 0, timeout: 5000);
+
+				var oldPlatformView = scrollView.Handler.PlatformView;
+				scrolledCount = 0;
+
+				layout.Children.Remove(scrollView);
+				scrollView.DisconnectHandlers();
+				layout.Children.Add(scrollView);
+
+				await WaitForScrollViewOffsetsAsync(scrollView, oldPlatformView);
+
+				Assert.Equal(0, scrolledCount);
+			});
+		}
+
+#if !WINDOWS
+		[Fact]
+		public async Task RecreatedHandlerUpdatesBothOffsetsWithoutRaisingScrolled()
+		{
+			var scrollView = new ScrollView
+			{
+				Orientation = ScrollOrientation.Both,
+				Content = new Label { WidthRequest = 1500, HeightRequest = 1500 },
+				WidthRequest = 200,
+				HeightRequest = 200
+			};
+			var layout = new Grid { Children = { scrollView } };
+			var scrolledCount = 0;
+			void OnScrolled(object sender, ScrolledEventArgs e) => scrolledCount++;
+			scrollView.Scrolled += OnScrolled;
+
+			SetupBuilder();
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await scrollView.ScrollToAsync(300, 300, animated: false);
+				await WaitForScrollViewOffsetsAsync(scrollView, requireBothOffsets: true);
+
+				var oldPlatformView = scrollView.Handler.PlatformView;
+				scrolledCount = 0;
+
+				layout.Children.Remove(scrollView);
+				scrollView.DisconnectHandlers();
+				layout.Children.Add(scrollView);
+
+				await WaitForScrollViewOffsetsAsync(scrollView, oldPlatformView, requireBothOffsets: false);
+
+				Assert.Equal(0, scrolledCount);
+			});
+		}
+#endif
+
+		async Task WaitForScrollViewOffsetsAsync(
+			ScrollView scrollView,
+			object oldPlatformView = null,
+			bool requireBothOffsets = false)
+		{
+			var deadline = DateTime.UtcNow.AddSeconds(5);
+			while (DateTime.UtcNow < deadline)
+			{
+				var synchronized = await InvokeOnMainThreadAsync(() =>
+					scrollView.Handler?.PlatformView is { } platformView &&
+					(oldPlatformView is null || !ReferenceEquals(oldPlatformView, platformView)) &&
+					HasNativeLayout(scrollView) &&
+					Math.Abs(scrollView.ScrollY - GetNativeVerticalOffset(scrollView)) < 1 &&
+					Math.Abs(scrollView.ScrollX - GetNativeHorizontalOffset(scrollView)) < 1 &&
+					(!requireBothOffsets ||
+						(scrollView.ScrollX > 0 &&
+						scrollView.ScrollY > 0 &&
+						GetNativeHorizontalOffset(scrollView) > 0 &&
+						GetNativeVerticalOffset(scrollView) > 0)));
+
+				if (synchronized)
+				{
+					return;
+				}
+
+				await Task.Delay(100);
+			}
+
+			Assert.Fail("The ScrollView did not lay out with matching virtual and native offsets.");
+		}
+
+#if ANDROID
+		static bool HasNativeLayout(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView &&
+			platformView.Width > 0 &&
+			platformView.Height > 0;
+
+		static double GetNativeHorizontalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView { Context: { } context } platformView
+				? context.FromPixels(platformView.HorizontalScrollOffset)
+				: double.NaN;
+
+		static double GetNativeVerticalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView { Context: { } context } platformView
+				? context.FromPixels(platformView.ScrollY)
+				: double.NaN;
+#elif IOS || MACCATALYST
+		static bool HasNativeLayout(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView &&
+			platformView.Bounds.Width > 0 &&
+			platformView.Bounds.Height > 0;
+
+		static double GetNativeHorizontalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView
+				? platformView.ContentOffset.X + platformView.AdjustedContentInset.Left
+				: double.NaN;
+
+		static double GetNativeVerticalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView
+				? platformView.ContentOffset.Y + platformView.AdjustedContentInset.Top
+				: double.NaN;
+#endif
+#endif
+
 		[Fact(DisplayName = "ScrollView inside layouts do not grow")]
 		public async Task DoesNotGrow()
 		{
@@ -195,6 +331,154 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(parentLayout.Height, scrollView.Height, 2.0);
 			Assert.Equal(expectedHeight, parentLayout.Height, 2.0);
 		}
+
+#if ANDROID
+		[Theory]
+		[InlineData(80, 140, false, false, true)]
+		[InlineData(340, 300, true, false, true)]
+		[InlineData(80, 80, false, false, false)]
+		[InlineData(80, 300, false, true, true)]
+		[InlineData(80, 300, false, true, false)]
+		public async Task BottomAlignedGridSizesScrollViewport(
+			int contentHeight, int expectedPopupHeight, bool canScroll, bool reserveMinimumHeight, bool includeHeaderAndFooter)
+		{
+			const int availableWidth = 200;
+			const int availableHeight = 300;
+			const int headerFooterHeight = 30;
+
+			var header = new Label { Text = "Header", HeightRequest = headerFooterHeight };
+			var footer = new Label { Text = "Footer", HeightRequest = headerFooterHeight };
+			var scrollView = new ScrollView
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Content = new Label { Text = "Scroll content", HeightRequest = contentHeight }
+			};
+			var popup = new Grid
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				VerticalOptions = LayoutOptions.End,
+				Children = { scrollView }
+			};
+			if (reserveMinimumHeight)
+				popup.MinimumHeightRequest = availableHeight;
+
+			if (includeHeaderAndFooter)
+			{
+				popup.RowDefinitions = new RowDefinitionCollection { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) };
+				Grid.SetRow(scrollView, 1);
+				Grid.SetRow(footer, 2);
+				popup.Add(header);
+				popup.Add(footer);
+			}
+
+			var parent = new Grid { SafeAreaEdges = SafeAreaEdges.None, Children = { popup } };
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CreateHandler<LayoutHandler>(parent);
+				((IView)parent).Measure(availableWidth, availableHeight);
+				((IView)parent).Arrange(new Rect(0, 0, availableWidth, availableHeight));
+
+				Assert.Equal(expectedPopupHeight, popup.Height, 2.0);
+				Assert.Equal(availableHeight - expectedPopupHeight, popup.Y, 2.0);
+				var inset = includeHeaderAndFooter ? headerFooterHeight : 0;
+				Assert.Equal(inset, scrollView.Y, 2.0);
+				Assert.Equal(expectedPopupHeight - 2 * inset, scrollView.Height, 2.0);
+				if (includeHeaderAndFooter)
+					Assert.Equal(expectedPopupHeight - headerFooterHeight, footer.Y, 2.0);
+
+				var platformView = ((ScrollViewHandler)scrollView.Handler).PlatformView;
+				Assert.Equal(canScroll, platformView.CanScrollVertically(1));
+			});
+		}
+
+		[Fact]
+		public async Task BottomAlignedGridFillsScrollContentWhenArrangedViewportExceedsDesiredHeight()
+		{
+			const int availableWidth = 200;
+			const int popupHeight = 300;
+			const int headerFooterHeight = 30;
+			const int contentHeight = 80;
+			const int viewportHeight = popupHeight - 2 * headerFooterHeight;
+
+			var content = new VerticalStackLayout
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				VerticalOptions = LayoutOptions.Fill,
+				Children = { new Label { Text = "Scroll content", HeightRequest = contentHeight } }
+			};
+			var scrollView = new ScrollView { SafeAreaEdges = SafeAreaEdges.None, Content = content };
+			var footer = new Label { Text = "Footer", HeightRequest = headerFooterHeight };
+			var popup = new Grid
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				VerticalOptions = LayoutOptions.End,
+				HeightRequest = popupHeight,
+				RowDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) },
+				Children = { new Label { Text = "Header", HeightRequest = headerFooterHeight }, scrollView, footer }
+			};
+			Grid.SetRow(scrollView, 1);
+			Grid.SetRow(footer, 2);
+			var parent = new Grid { SafeAreaEdges = SafeAreaEdges.None, Children = { popup } };
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CreateHandler<LayoutHandler>(parent);
+				((IView)parent).Measure(availableWidth, popupHeight);
+				Assert.Equal(contentHeight, ((IView)scrollView).DesiredSize.Height, 2.0);
+
+				((IView)parent).Arrange(new Rect(0, 0, availableWidth, popupHeight));
+
+				Assert.Equal(viewportHeight, scrollView.Height, 2.0);
+				Assert.Equal(viewportHeight, content.Height, 2.0);
+			});
+		}
+
+		[Theory]
+		[InlineData(ScrollOrientation.Horizontal)]
+		[InlineData(ScrollOrientation.Both)]
+		public async Task HorizontallyCenteredStackPreservesFillWidthForHorizontalScrollView(
+			ScrollOrientation orientation)
+		{
+			const int availableWidth = 300;
+			const int contentWidth = 80;
+			const int availableHeight = 300;
+
+			var scrollView = new ScrollView
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Orientation = orientation,
+				HorizontalOptions = LayoutOptions.Fill,
+				Content = new Label { Text = "Scroll content", WidthRequest = contentWidth }
+			};
+			var centeredStack = new VerticalStackLayout
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				HorizontalOptions = LayoutOptions.Center,
+				Children = { scrollView }
+			};
+			var parent = new Grid
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Children = { centeredStack }
+			};
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CreateHandler<LayoutHandler>(parent);
+				((IView)parent).Measure(availableWidth, availableHeight);
+				((IView)parent).Arrange(new Rect(0, 0, availableWidth, availableHeight));
+
+				Assert.Equal(availableWidth, centeredStack.Width, 2.0);
+				Assert.Equal(availableWidth, scrollView.Width, 2.0);
+				Assert.Equal(0, centeredStack.X, 2.0);
+				Assert.Equal(0, scrollView.X, 2.0);
+			});
+		}
+#endif
 
 		void SetupBuilder()
 		{

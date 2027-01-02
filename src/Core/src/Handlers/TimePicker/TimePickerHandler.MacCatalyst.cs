@@ -54,13 +54,12 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapTextColor(ITimePickerHandler handler, ITimePicker timePicker)
 		{
-			//handler.PlatformView?.UpdateTextColor(timePicker, DefaultTextColor);
+			handler.PlatformView?.UpdateTextColor(timePicker);
 		}
 
 		public static void MapFlowDirection(TimePickerHandler handler, ITimePicker timePicker)
 		{
-			// handler.PlatformView?.UpdateFlowDirection(timePicker);
-			// handler.PlatformView?.UpdateTextAlignment(timePicker);
+			handler.PlatformView?.UpdateFlowDirection(timePicker);
 		}
 
 		internal static void MapIsOpen(ITimePickerHandler handler, ITimePicker timePicker)
@@ -125,20 +124,10 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		/// <summary>
-		/// Maps the abstract <see cref="IView.Background"/> property to the platform-specific implementation.
-		/// </summary>
-		/// <param name="handler">The associated handler.</param>
-		/// <param name="timePicker">The associated <see cref="ITimePicker"/> instance.</param>
-		public static void MapBackground(ITimePickerHandler handler, ITimePicker timePicker)
+		//TODO: Make it public in .NET 11.
+		internal static void MapBackground(ITimePickerHandler handler, ITimePicker timePicker)
 		{
 			if (handler.PlatformView is not UIDatePicker platformView)
-			{
-				return;
-			}
-
-			// A custom IInputBorder draws the background itself, clipped to the border.
-			if (platformView.UpdateInputBorder(timePicker))
 			{
 				return;
 			}
@@ -146,7 +135,7 @@ namespace Microsoft.Maui.Handlers
 			if (timePicker.Background is ImageSourcePaint image)
 			{
 				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-				platformView.UpdateInputBackgroundImageSourceAsync(image.ImageSource, provider)
+				platformView.UpdateBackgroundImageSourceAsync(image.ImageSource, provider)
 					.FireAndForget(handler);
 			}
 			else if (timePicker.Background.IsNullOrEmpty())

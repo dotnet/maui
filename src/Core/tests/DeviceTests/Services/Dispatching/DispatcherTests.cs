@@ -8,6 +8,24 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Dispatcher)]
 	public class DispatcherTests : TestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DispatchFromWorkerRunsOnOriginalDispatcher(bool delayed) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var dispatcher = Dispatcher.GetForCurrentThread();
+				var completion = new TaskCompletionSource<IDispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var accepted = await Task.Run(() => delayed
+					? dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), Complete)
+					: dispatcher.Dispatch(Complete));
+
+				Assert.True(accepted);
+				Assert.Same(dispatcher, await completion.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+
+				void Complete() => completion.SetResult(Dispatcher.GetForCurrentThread());
+			});
+
 		// just a check to make sure the test dispatcher is working
 		[Fact]
 		public Task TestImplementationHasDispatcher() =>

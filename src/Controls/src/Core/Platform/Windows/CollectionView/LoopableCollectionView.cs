@@ -39,21 +39,19 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public int IndexOf(object item)
 		{
-			if (IsLoopingEnabled && CenterMode)
+			var realIndex = _internal.IndexOf(item);
+			if (IsLoopingEnabled && CenterMode && realIndex >= 0 && realIndex < FakeCount)
 			{
 				// The renderer will hit this on initial setup to move the ListView into the 
 				// "middle" of the giant set of totally fake items. That way moving forward and
 				// backward in the list will appear to "loop" for a very long time
 
-				var realIndex = _internal.IndexOf(item);
-
-				var roughlyTheMiddle = FakeCount / 2;
-				var middleOffset = roughlyTheMiddle % _internal.Count;
-				var adjustedMiddle = roughlyTheMiddle - middleOffset + 1;
-				return adjustedMiddle + realIndex;
+				const int middle = FakeCount / 2;
+				var centeredIndex = middle - middle % RealCount + realIndex;
+				return centeredIndex < FakeCount ? centeredIndex : realIndex;
 			}
 
-			return _internal.IndexOf(item);
+			return realIndex;
 		}
 
 		public int Count

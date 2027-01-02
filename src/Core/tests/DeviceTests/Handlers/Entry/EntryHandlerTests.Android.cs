@@ -1,9 +1,11 @@
+using System;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.View.Accessibility;
-using global::Android.Content.Res;
+using global::Android.App;
+using global::Android.Content;
 using global::Android.Text;
 using global::Android.Text.Method;
 using global::Android.Views.InputMethods;
@@ -16,6 +18,7 @@ using Xunit;
 using AColor = Android.Graphics.Color;
 using AEditText = Android.Widget.EditText;
 using ALinearLayout = Android.Widget.LinearLayout;
+using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 using AViewGroup = Android.Views.ViewGroup;
 using FocusSearchDirection = Android.Views.FocusSearchDirection;
@@ -24,31 +27,94 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
-		[Fact]
-		public void RecolorReusesUniformStateListAfterColorChanges()
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
 		{
-			using var original = PlatformInterop.GetEditTextColorStateList(AColor.Green, AColor.Blue);
-			var red = PlatformInterop.CreateEditTextColorStateList(original, AColor.Red);
-			Assert.NotNull(red);
-			var blue = PlatformInterop.CreateEditTextColorStateList(red, AColor.Blue);
-			Assert.NotNull(blue);
+			var changing = new EntryStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new EntryStub { Text = "Test", IsEnabled = !initiallyEnabled };
 
-			Assert.Same(red, PlatformInterop.CreateEditTextColorStateList(blue, AColor.Red));
-			Assert.Null(PlatformInterop.CreateEditTextColorStateList(red, AColor.Red));
-			Assert.Equal(AColor.Red, red.GetColorForState([global::Android.Resource.Attribute.StateEnabled], AColor.Transparent));
-			Assert.Equal(AColor.Red, red.GetColorForState([], AColor.Transparent));
-			Assert.Equal(AColor.Blue, original.GetColorForState([], AColor.Transparent));
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var initialColor = GetNativeEntry(changingHandler).CurrentTextColor;
+				var expectedColor = GetNativeEntry(expectedHandler).CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
+
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
+
+				Assert.Equal(expectedColor, GetNativeEntry(changingHandler).CurrentTextColor);
+			});
 		}
 
-		[Fact]
-		public void RecolorKeepsCustomStateListWhenEnabledAndDisabledColorsMatch()
-		{
-			using var custom = new ColorStateList(
-				[[global::Android.Resource.Attribute.StateFocused], [global::Android.Resource.Attribute.StateEnabled], []],
-				[AColor.Blue.ToArgb(), AColor.Red.ToArgb(), AColor.Red.ToArgb()]);
+		[Theory]
+		[InlineData("Entry")]
+		[InlineData("Search")]
+		[InlineData("Hide")]
+		[InlineData("Show")]
+		public Task InputMethodServiceRemainsUsable(string operation) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var editText = new AppCompatEditText(Application.Context);
+				var service = editText.Context.GetSystemService(Context.InputMethodService);
+				Assert.NotNull(service);
+				Assert.True(service.PeerReference.IsValid);
 
-			Assert.Null(PlatformInterop.CreateEditTextColorStateList(custom, AColor.Red));
-		}
+				switch (operation)
+				{
+					case "Entry":
+						editText.UpdateReturnType(new EntryStub());
+						break;
+					case "Search":
+						editText.UpdateReturnType(new SearchBarStub());
+						break;
+					case "Hide":
+						editText.HideSoftInput();
+						break;
+					case "Show":
+						editText.ShowSoftInput();
+						break;
+					default:
+						throw new ArgumentOutOfRangeException(nameof(operation));
+				}
+
+				Assert.True(service.PeerReference.IsValid);
+			});
+
+		[Fact]
+		public Task ShowSoftInputPreservesCustomTextViewTarget() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var container = new ALinearLayout(MauiContext.Context);
+				using var textView = new AppCompatTextView(MauiContext.Context)
+				{
+					FocusableInTouchMode = true,
+					KeyListener = TextKeyListener.GetInstance(false, TextKeyListener.Capitalize.None)
+				};
+				textView.SetRawInputType(InputTypes.ClassText);
+				textView.SetText("Editable TextView", ATextView.BufferType.Editable);
+				using var otherInput = new AppCompatEditText(MauiContext.Context);
+				container.AddView(textView);
+				container.AddView(otherInput);
+
+				await container.AttachAndRun(async () =>
+				{
+					Assert.True(textView.OnCheckIsTextEditor());
+					await textView.ShowKeyboardForView(timeout: 3000);
+					await textView.WaitForKeyboardToShow(timeout: 3000);
+					await textView.HideKeyboardForView(timeout: 3000);
+					await textView.WaitForKeyboardToHide(timeout: 3000);
+					Assert.True(textView.IsFocused);
+
+					Assert.True(((AView)container).ShowSoftInput());
+					await textView.WaitForKeyboardToShow(timeout: 3000);
+					await textView.HideKeyboardForView(timeout: 3000);
+				});
+			});
 
 		[Theory]
 		[InlineData("sk-SK", false, "3,14")]
@@ -393,105 +459,6 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(paddingBottom, paddingBottomNativeAfter);
 		}
 
-
-		[Fact(DisplayName = "Clearing the input border keeps a background removed in platform code removed")]
-		public async Task ClearingInputBorderKeepsRemovedBackgroundRemoved()
-		{
-			var entry = new EntryStub();
-			entry.PropertyMapperOverrides = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper)
-			{
-				["RemoveNativeBackground"] = (handler, view) => handler.PlatformView.Background = null
-			};
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<EntryHandler>(entry);
-				Assert.Null(handler.PlatformView.Background);
-
-				entry.StrokeThickness = 2;
-				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
-				Assert.NotNull(handler.PlatformView.Background);
-
-				entry.StrokeThickness = null;
-				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
-				Assert.Null(handler.PlatformView.Background);
-			});
-		}
-
-		[Fact(DisplayName = "Clearing the input border restores the replaced native background")]
-		public async Task ClearingInputBorderRestoresReplacedNativeBackground()
-		{
-			var entry = new EntryStub();
-			var custom = new global::Android.Graphics.Drawables.ColorDrawable(AColor.Orange);
-			entry.PropertyMapperOverrides = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper)
-			{
-				["CustomNativeBackground"] = (handler, view) => handler.PlatformView.Background = custom
-			};
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<EntryHandler>(entry);
-				Assert.Same(custom, handler.PlatformView.Background);
-
-				entry.Stroke = new SolidPaint(Colors.Red);
-				handler.UpdateValue(nameof(IInputBorder.Stroke));
-				Assert.NotSame(custom, handler.PlatformView.Background);
-
-				entry.Stroke = null;
-				handler.UpdateValue(nameof(IInputBorder.Stroke));
-				Assert.Same(custom, handler.PlatformView.Background);
-			});
-		}
-
-		[Fact]
-		public Task InputBorderDrawsWithAnInitiallyInvalidRadialGradientRadius() => InvokeOnMainThreadAsync(() =>
-		{
-			PaintGradientStop[] stops = [new(0, Colors.Red), new(1, Colors.Blue)];
-			var center = new Point(0.5, 0);
-			var entry = new EntryStub { Stroke = new RadialGradientPaint(stops, center, 0), StrokeThickness = 4 };
-			var handler = CreateHandler<EntryHandler>(entry);
-			var native = handler.PlatformView;
-			native.Layout(0, 0, 120, 60);
-			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(120, 60, global::Android.Graphics.Bitmap.Config.Argb8888!);
-			using var canvas = new global::Android.Graphics.Canvas(bitmap);
-
-			native.Draw(canvas);
-			Assert.Equal(AColor.Blue.ToArgb(), bitmap.GetPixel(60, 1));
-
-			entry.Stroke = new RadialGradientPaint(stops, center, 0.5);
-			handler.UpdateValue(nameof(IInputBorder.Stroke));
-			bitmap.EraseColor(AColor.Transparent);
-			native.Draw(canvas);
-			var gradientStroke = new AColor(bitmap.GetPixel(60, 1));
-			Assert.True(gradientStroke.R > gradientStroke.B);
-		});
-
-		[Fact]
-		public async Task InputBorderKeepsTextClearOfTheStrokeAndRestoresPadding()
-		{
-			var entry = new EntryStub { Text = "Bordered text" };
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<EntryHandler>(entry);
-				var native = handler.PlatformView;
-				native.SetPadding(3, 5, 7, 9);
-
-				foreach (var thickness in new double[] { 2, 6 })
-				{
-					entry.StrokeThickness = thickness;
-					handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
-
-					var horizontal = (int)native.ToPixels(thickness + 8);
-					var vertical = (int)native.ToPixels(thickness);
-					Assert.Equal((3 + horizontal, 5 + vertical, 7 + horizontal, 9 + vertical),
-						(native.PaddingLeft, native.PaddingTop, native.PaddingRight, native.PaddingBottom));
-				}
-
-				entry.StrokeThickness = null;
-				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
-				Assert.Equal((3, 5, 7, 9), (native.PaddingLeft, native.PaddingTop, native.PaddingRight, native.PaddingBottom));
-			});
-		}
 
 		[Fact(DisplayName = "PlaceholderColor Initializes Correctly")]
 		public async Task PlaceholderColorInitializesCorrectly()
