@@ -23,6 +23,7 @@ if (!$PlanOnly -and ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY 
 $repo = 'repos/dotnet/maui'
 $web = 'https://github.com/dotnet/maui'
 $tracking = 'release-tracking-prs.yml'
+$trackingName = 'Release Tracking PRs'
 $cycle = "$($roles.releaseBand)-sr$($roles.currentSr)"
 $pages = @(Invoke-RolloverWatchApi @("$repo/pulls", '--method', 'GET', '--paginate', '--slurp',
     '-f', 'state=closed', '-f', "base=$($roles.fixBranch)", '-f', "head=dotnet:$($roles.candidateBranch)", '-F', 'per_page=100'))
@@ -32,7 +33,7 @@ $merged = @(foreach ($page in $pages) {
             $pr.head.ref -ceq $roles.candidateBranch -and $pr.base.ref -ceq $roles.fixBranch) { $pr }
     }
 })
-$candidate = $merged | Sort-Object { [DateTimeOffset]$_.merged_at } -Descending | Select-Object -First 1
+$candidate = $merged | Sort-Object { [DateTimeOffset]$_.merged_at }, { [int]$_.number } -Descending | Select-Object -First 1
 if (!$candidate) {
     Write-Output "No same-repository candidate merge to monitor for $cycle."
     return
@@ -43,10 +44,18 @@ if ($merge -cnotmatch '^[0-9a-f]{40}$' -or [int]$candidate.number -lt 1) {
 }
 $since = ([DateTimeOffset]$candidate.merged_at).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ')
 $age = [DateTimeOffset]::UtcNow - [DateTimeOffset]$candidate.merged_at
-$runs = Invoke-RolloverWatchApi @("$repo/actions/workflows/$tracking/runs", '--method', 'GET',
-    '-f', "created=>=$since", '-F', 'per_page=30')
-$run = $runs.workflow_runs | Where-Object { $_.head_repository -and $_.head_repository.full_name -ceq 'dotnet/maui' } |
-    Sort-Object { [DateTimeOffset]$_.created_at } -Descending | Select-Object -First 1
+$runPages = @(Invoke-RolloverWatchApi @("$repo/actions/workflows/$tracking/runs", '--method', 'GET', '--paginate', '--slurp',
+    '-f', "created=>=$since", '-F', 'per_page=100'))
+$runs = @(foreach ($page in $runPages) {
+    foreach ($item in $page.workflow_runs) {
+        if (!$item.head_repository -or $item.head_repository.full_name -cne 'dotnet/maui') { continue }
+        if (($item.head_branch -ceq $roles.featureBranch -and $item.event -cin @('push', 'schedule', 'workflow_dispatch', 'workflow_run')) -or
+            ($item.event -ceq 'workflow_run' -and $item.head_branch -ceq $roles.fixBranch) -or
+            ($item.event -ceq 'pull_request_target' -and $item.head_branch -ceq $roles.candidateBranch -and
+                $item.head_sha -ceq $candidate.head.sha)) { $item }
+    }
+})
+$run = $runs | Sort-Object { [DateTimeOffset]$_.created_at }, { [long]$_.id } -Descending | Select-Object -First 1
 $staging = "automation/release/$cycle"
 $stagingRef = @(& git ls-remote --heads -- $roles.repository "refs/heads/$staging")
 if ($LASTEXITCODE -ne 0) { throw "Could not verify staging ref '$staging'." }
@@ -59,7 +68,7 @@ if ($stagingRef.Count -gt 0) {
     $staged = $comparison.merge_base_commit.sha -ceq $merge
 }
 
-$runLink = if ($run) { "[Release Tracking PRs run $($run.id)]($web/actions/runs/$($run.id))" } else { 'No run found' }
+$runLink = if ($run) { "[$trackingName run $($run.id)]($web/actions/runs/$($run.id)) (``$($run.event)``)" } else { 'No run found' }
 $cause = $null
 $repair = $null
 if ($run -and $run.status -ceq 'completed' -and $run.conclusion -cnotin @('success', 'skipped')) {
@@ -79,6 +88,9 @@ if ($run -and $run.status -ceq 'completed' -and $run.conclusion -cnotin @('succe
             } elseif ($log -match 'Unable to determine if workflow can be created or updated|refusing to allow.*workflow|protected branch hook declined') {
                 $cause = 'GitHub rejected a release-automation ref write.'
                 $repair = 'Check the rejected ref and permission or timeout message in the job log. Restore the intended workflow access or let the GitHub timeout clear, then retry without bypassing branch protection or resetting either lane.'
+            } elseif ($log -match 'requires the exact two-parent candidate integration merge') {
+                $cause = 'The candidate was not integrated with the required two-parent Git merge.'
+                $repair = 'Have a maintainer prepare a new reviewed candidate integration using **Create a merge commit**, not squash or rebase. Do not rewrite the protected integration branch.'
             } elseif ($log -match "Git operation 'merge-(base|tree)' failed|requires a clean Git merge") {
                 $cause = 'Git could not verify release ancestry or merge the approved candidate history with inflight.'
                 $repair = 'Compare the pinned candidate and inflight commits, then resolve the differences in a reviewed merge that preserves both histories. Do not reset either lane.'
@@ -100,7 +112,7 @@ if ($run -and $run.status -ceq 'completed' -and $run.conclusion -cnotin @('succe
 }
 if (!$cause) {
     if ($staged) { Write-Output "Staging verified for $cycle at $merge; no rollover incident detected." }
-    elseif ($run) { Write-Output "Waiting for release tracking run $($run.id) for $cycle at $merge." }
+    elseif ($run -and $run.status -cne 'completed') { Write-Output "Waiting for release tracking run $($run.id) for $cycle at $merge." }
     else { Write-Output "The candidate merge for $cycle is within the rollout grace period; no run observed yet." }
     return
 }
@@ -128,13 +140,13 @@ if ($PlanOnly) {
 }
 
 $issuePages = @(Invoke-RolloverWatchApi @("$repo/issues", '--method', 'GET', '--paginate', '--slurp',
-    '-f', 'state=open', '-f', 'creator=github-actions[bot]', '-f', 'labels=area-infrastructure', '-F', 'per_page=100'))
+    '-f', 'state=all', '-f', 'creator=github-actions[bot]', '-f', 'labels=area-infrastructure', '-F', 'per_page=100'))
 $issues = @(foreach ($page in $issuePages) {
     foreach ($issue in $page) {
         if ($issue.user.login -ceq 'github-actions[bot]' -and ([string]$issue.body).Contains($marker)) { $issue }
     }
 })
-if ($issues.Count -gt 1) { throw "More than one open rollover incident exists for $merge; reconcile them before updating." }
+if ($issues.Count -gt 1) { throw "More than one rollover incident exists for $merge; reconcile them before updating." }
 if (!$issues.Count) {
     $reported = Invoke-RolloverWatchApi @("$repo/issues", '--method', 'POST',
         '-f', "title=[Release rollover] $cycle candidate needs attention", '-f', "body=$body", '-f', 'labels[]=area-infrastructure')

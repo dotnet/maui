@@ -1,0 +1,61 @@
+name: Watch release candidate rollover
+
+on:
+  workflow_run:
+    workflows: ['Release tracking PRs']
+    types: [completed]
+  schedule:
+    - cron: '45 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release-rollover-watch.yml
+      - eng/scripts/Watch-ReleaseRollover.ps1
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    if: >-
+      github.repository == 'dotnet/maui' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    concurrency:
+      group: release-rollover-watch
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Report failed or missing candidate rollover
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./eng/scripts/Watch-ReleaseRollover.ps1
+
+  preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Preview rollover diagnosis without issue writes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./eng/scripts/Watch-ReleaseRollover.ps1 -PlanOnly

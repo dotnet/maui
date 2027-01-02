@@ -549,7 +549,8 @@ not squash/rebase, so the exact prepared child remains an ancestor of `net11`.
 Force-pushing or rebasing `net11` breaks that ancestry for every unpublished
 lane: the publication reconciler fails until its prepared commit is an ancestor
 of `net11` again.
-The merged-PR trigger then revalidates that ancestry and resumes the same receipt.
+The resulting `net11` push wakes reconciliation, which revalidates that ancestry
+and resumes the same receipt.
 If the normalization PR is squash- or rebase-merged anyway, the runner warns,
 ignores that merge and opens a replacement draft PR from the same pinned head
 (its diff may be empty because the tree already landed). Merging the replacement
@@ -629,10 +630,13 @@ candidate or normalization merge, with a zero-input **Run workflow** option for
 manual activation. Internal signed-build work remains in Azure DevOps. Staging, reviewed CI
 housekeeping, next lanes and state-PR preparation do not require a real release cut.
 An hourly reconciliation provides a fallback if the push signal is missed.
-The independent publication sweep checks for a failed, stuck, or missing
-rollover and opens or updates a GitHub issue for the exact candidate merge
-with the evidence and recovery steps. A staged candidate waiting for reviewed
-normalization is not a failure.
+The independent **Watch release candidate rollover** workflow checks completed
+tracking runs and sweeps hourly, without waiting for signing. It opens or updates
+one GitHub issue per candidate merge with the evidence and recovery steps when
+reconciliation fails, stalls, or never stages the candidate. A staged candidate
+waiting for reviewed normalization is not a failure. If GitHub Actions itself is
+unavailable, reporting resumes when it can run again; maintainers can then also
+run the watchdog manually from `main`.
 The **Prepare signed release publication** workflow follows completion, polls
 hourly, and wakes on real release-branch creation. The hourly sweep also discovers
 reviewed staging merges; signing still waits for the manual cut. The sweep
