@@ -2302,6 +2302,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(route, shellContent.Route);
 	}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ImplicitShellSectionFollowsIsEnabledOfItsShellContent(bool isDisabledAtRuntime)
+		{
+			var shellContent = new ShellContent { IsEnabled = isDisabledAtRuntime };
+			var tabBar = new TabBar { Items = { shellContent } };
+
+			shellContent.IsEnabled = false;
+
+			Assert.False(tabBar.Items[0].IsEnabled);
+		}
+
 		// Regression test for https://github.com/dotnet/maui/issues/37217
 		// Assigning the same long-lived Page to many transient ShellContent instances must not
 		// keep those ShellContent instances alive via the Page's PropertyChanged subscription.

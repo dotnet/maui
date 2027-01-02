@@ -1321,6 +1321,95 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "TabBar Title Follows Runtime Changes")]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task TabBarTitleFollowsRuntimeChanges(bool isInsideTab, bool isSelected)
+		{
+			// https://github.com/dotnet/maui/issues/42892
+			await RunTabBarRuntimeChangeTest(isInsideTab, isSelected, async (tabItem, navItem) =>
+			{
+				Assert.Equal("Title", navItem.Content);
+
+				tabItem.Title = "New title";
+
+				await AssertEventually(() => Equals(navItem.Content, "New title"), message: "The tab still shows the old title");
+			});
+		}
+
+		[Theory(DisplayName = "TabBar IsEnabled Follows Runtime Changes")]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task TabBarIsEnabledFollowsRuntimeChanges(bool isInsideTab, bool isSelected)
+		{
+			// https://github.com/dotnet/maui/issues/42892
+			await RunTabBarRuntimeChangeTest(isInsideTab, isSelected, async (tabItem, navItem) =>
+			{
+				Assert.True(navItem.IsEnabled);
+
+				tabItem.IsEnabled = false;
+				await AssertEventually(() => !navItem.IsEnabled, message: "The tab is still enabled");
+
+				tabItem.IsEnabled = true;
+				await AssertEventually(() => navItem.IsEnabled, message: "The tab is still disabled");
+			});
+		}
+
+		[Fact(DisplayName = "TabBar Shows Title And IsEnabled Set On Implicit ShellSection")]
+		public async Task TabBarShowsTitleAndIsEnabledSetOnImplicitShellSection()
+		{
+			await RunTabBarRuntimeChangeTest(isInsideTab: false, isSelected: false, async (tabItem, navItem) =>
+			{
+				var implicitSection = (ShellSection)tabItem.Parent;
+				implicitSection.Title = "New title";
+				implicitSection.IsEnabled = false;
+				await AssertEventually(ShowsValues, message: "The tab does not show the values of the section");
+
+				// A new tab fills all tabs again
+				var tabBar = (ShellItem)implicitSection.Parent;
+				var navView = (MauiNavigationView)tabBar.Handler.PlatformView;
+				tabBar.Items.Add(new ShellContent() { Title = "Added", Content = new ContentPage() });
+				await AssertEventually(() => navView.GetChildren<WNavigationViewItem>().Any(item => Equals(item.Content, "Added")), message: "The new tab is not shown");
+				Assert.True(ShowsValues(), "The values did not survive a new tab");
+
+				bool ShowsValues() => Equals(navItem.Content, "New title") && !navItem.IsEnabled;
+			});
+		}
+
+		async Task RunTabBarRuntimeChangeTest(bool isInsideTab, bool isSelected, Func<BaseShellItem, WNavigationViewItem, Task> test)
+		{
+			SetupBuilder();
+
+			var content = new ShellContent() { Title = "Title", Content = new ContentPage() };
+			var tab = isInsideTab ? new Tab() { Title = "Title", Items = { content } } : null;
+			BaseShellItem tabItem = isInsideTab ? tab : content;
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabBar = new TabBar() { Items = { new ShellContent() { Title = "Other", Content = new ContentPage() } } };
+				tabBar.Items.Add(isInsideTab ? tab : content);
+				if (isSelected)
+					tabBar.CurrentItem = tabBar.Items[1];
+
+				shell.Items.Add(tabBar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				Assert.Equal(isSelected, shell.CurrentItem.CurrentItem == shell.CurrentItem.Items[1]);
+
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				WNavigationViewItem navItem = null;
+				await AssertEventually(() => (navItem = navView.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, tabItem))) is not null, message: "The tab is not shown");
+
+				await test(tabItem, navItem);
+			});
+		}
+
 		[Fact(DisplayName = "Tab With Several ShellContents Opens From TabBar Overflow Menu")]
 		public async Task TabWithSeveralShellContentsOpensFromTabBarOverflowMenu()
 		{
