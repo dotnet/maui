@@ -205,7 +205,13 @@ function Publish-NextLaneRef {
     }
     $output = @(& gh api "repos/$repository/git/refs" --method POST -f "ref=refs/heads/$Branch" -f "sha=$Commit")
     if ($LASTEXITCODE -ne 0) {
-        if ((Get-NextLaneRef $Branch) -cne $Commit) { throw "Could not create next-lane target '$Branch'." }
+        # GitHub can refuse the Actions token's ref writes (HTTP 403 or a workflow-scope
+        # timeout). The commit is already on GitHub through the receipt, so a maintainer can create it.
+        if ((Get-NextLaneRef $Branch) -cne $Commit) {
+            $command = "gh api repos/dotnet/maui/git/refs --method POST -f ref=refs/heads/$Branch -f sha=$Commit"
+            Write-Host "::error title=Manual release branch creation required::$command"
+            throw "Could not create next-lane target '$Branch'. A maintainer can create it at the prepared commit, then rerun Release tracking PRs: $command"
+        }
         Write-Warning "Recovered creation of '$Branch' after an ambiguous API response."
     }
     if ((Get-NextLaneRef $Branch) -cne $Commit) { throw "Next-lane target '$Branch' did not match its prepared commit." }

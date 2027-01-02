@@ -149,6 +149,15 @@ function Get-ReleaseAzureHeaders {
         $tokenResponse = Invoke-RestMethod -Method Post `
             -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" `
             -ContentType 'application/x-www-form-urlencoded' -Body $body -TimeoutSec 60
+    } catch {
+        $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { [string]$_.ErrorDetails.Message } else { $_.Exception.Message }
+        $code = if ($detail -match 'AADSTS(\d+)') { $Matches[1] } else { 'unknown' }
+        $cause = switch ($code) {
+            '700213' { "Entra has no federated credential for this run's subject (ref '$env:GITHUB_REF'). Only runs on trusted main can sign in; rerun the workflow on main." }
+            '53003' { 'Entra Conditional Access blocked token issuance to the release identity on GitHub-hosted runners. An identity administrator must allow the AZDO_TRIGGER_CLIENT_ID service principal, or a maintainer with dnceng access performs the internal step manually.' }
+            default { 'Verify the existing federated identity, its Conditional Access policy and its internal pipeline access, without adding a PAT.' }
+        }
+        throw "Azure DevOps sign-in failed (AADSTS$code). $cause"
     } finally {
         $body.client_assertion = $null
         $oidcToken = $null
@@ -453,6 +462,11 @@ function Get-PublishingReleaseSource {
                     'push', '--quiet', '--', $roles.repository, "$($prepared.sha):refs/heads/$uploadBranch")
                 $null = Invoke-PublishingApi @('repos/dotnet/maui/git/refs', '--method', 'POST',
                     '-f', "ref=refs/heads/$servicingHead", '-f', "sha=$($prepared.sha)")
+            } catch {
+                # GitHub can refuse the Actions token's ref writes; the commit is on GitHub via the receipt.
+                $command = "gh api repos/dotnet/maui/git/refs --method POST -f ref=refs/heads/$servicingHead -f sha=$($prepared.sha)"
+                Write-Host "::error title=Manual release branch creation required::$command"
+                throw "Could not create servicing head '$servicingHead' ($_). A maintainer can create it at the prepared commit, then rerun Prepare signed release publication: $command"
             } finally {
                 $uploaded = @(Get-PublishingRefs $uploadBranch)
                 if ($uploaded.Count) {
@@ -664,7 +678,18 @@ try {
             throw 'The reviewed staging ref moved before signed dispatch; retry from a verified snapshot.'
         }
         Assert-PublishingSourceCurrent -Plan $verifiedPlan -Record $record -ReceiptSha $receipt.sha
-        if (!$azureHeaders) { $azureHeaders = Get-ReleaseAzureHeaders }
+        if (!$azureHeaders) {
+            try {
+                $azureHeaders = Get-ReleaseAzureHeaders
+            } catch {
+                $manual = "Manual fallback for the verified cut: make internal mirror dnceng/internal dotnet-maui 'refs/heads/$branch' point at $commit; " +
+                    "queue pipeline dotnet-maui (definition 1095) on '$branch' at $commit; after it succeeds, queue definition 1445 on internal main with " +
+                    "commitHash=$commit pushWorkloadSet=true pushNugetOrg=true pushPackages=false, and approve customer publication separately. " +
+                    'Later runs recognize those exact-source builds and never queue duplicates.'
+                Write-Host "::error title=Signed release dispatch needs a maintainer::$($_.Exception.Message) $manual"
+                throw "$($_.Exception.Message) $manual"
+            }
+        }
         $definition = Invoke-ReleaseAzure 'build/definitions/1095?api-version=7.1'
         if ($definition.repository.id -cne $mirrorId -or $definition.repository.type -cne 'TfsGit' -or
             $definition.process.yamlFilename -cne 'eng/pipelines/ci-official.yml') {

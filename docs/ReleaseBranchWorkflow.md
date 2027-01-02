@@ -54,6 +54,14 @@ is no parallel lane. Existing `inflight/*` branches are retained as archives and
 are never deleted by automation. Receipts recorded before this change
 (SR1/SR2) still pin their inflight source and reproduce unchanged.
 
+GitHub can refuse to let the Actions token create `net11`-based release branches
+(`Resource not accessible by integration (HTTP 403)`, or a `workflows` scope
+timeout). The automation then stops and prints the exact
+`gh api repos/dotnet/maui/git/refs --method POST ...` command for that branch at
+its prepared commit, which is already on GitHub through the receipt. A maintainer
+runs it with their own credentials and reruns the workflow. The watchdog issue
+includes the same command. Never create the branch at any other commit.
+
 If a candidate merge does not start reconciliation, or reconciliation fails, the
 **Release rollover watchdog** (after every tracking run, plus a weekly sweep) opens an `area-infrastructure` issue for that
 merge commit with the cause and recovery steps.
@@ -691,7 +699,14 @@ Existing federation, internal project access, and exact mirror synchronization
 must be deployed/authorized by their owners. No new PAT, permission, service
 connection, mirror overwrite or paid resource is created. Missing prerequisites
 fail explicitly. Federation must match the actual GitHub OIDC subject for each
-activation event; checking out `main` does not change that subject. Access to
+activation event; checking out `main` does not change that subject. A release
+cut's `create` event therefore only re-dispatches the workflow on `main`; it
+never signs in under the new release ref. If Azure sign-in fails (for example
+`AADSTS53003` Conditional Access), the run reports the cause and the exact manual
+fallback for the verified cut (mirror ref, pipeline1095, then1445). A failed
+publication run opens or updates one `[Release publishing]` issue, which the
+next successful run closes. Manually queued exact-source builds are recognized
+later and never duplicated. Access to
 public PR-validation pipelines or a release owner's CLI access does not prove
 the workflow identity can read the internal mirror or queue1095/1445.
 Dispatch intents are persisted before queue requests; an
