@@ -2,8 +2,6 @@
 using Android.Graphics.Drawables;
 using Android.Views;
 using Google.Android.Material.ImageView;
-using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -24,9 +22,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(ShapeableImageView platformView)
 		{
-			_menu?.Dispose();
-			_menu = null;
-
+			platformView.FocusChange -= OnFocusChange;
 			platformView.Click -= OnClick;
 			platformView.Touch -= OnTouch;
 			platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
@@ -34,14 +30,12 @@ namespace Microsoft.Maui.Handlers
 
 			base.DisconnectHandler(platformView);
 
-			// A load into the view that has not finished (or has not started yet) must not show its image anymore.
-			if (platformView.IsAlive())
-				PlatformInterop.StopUnfinishedImageViewLoad(platformView);
 			SourceLoader.Reset();
 		}
 
 		protected override void ConnectHandler(ShapeableImageView platformView)
 		{
+			platformView.FocusChange += OnFocusChange;
 			platformView.Click += OnClick;
 			platformView.Touch += OnTouch;
 			platformView.ViewAttachedToWindow += OnPlatformViewAttachedToWindow;
@@ -82,20 +76,22 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdatePadding(imageButton);
 		}
 
+		void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
+		{
+			if (VirtualView != null)
+				VirtualView.IsFocused = e.HasFocus;
+		}
+
 		void OnPlatformViewLayoutChange(object? sender, View.LayoutChangeEventArgs e)
 		{
-			// Only gradients and the rounded corners of the image (at most half the size) depend on the size of the button.
-			if (e.Right - e.Left == e.OldRight - e.OldLeft && e.Bottom - e.Top == e.OldBottom - e.OldTop)
-				return;
-
-			if (sender is ShapeableImageView platformView && VirtualView is { } imageButton)
+			if (sender is ShapeableImageView platformView && VirtualView is not null)
 			{
-				if (imageButton.Background is GradientPaint gradient)
-				{
-					platformView.UpdateButtonBackground(imageButton, gradient);
-				}
+				platformView.UpdateBackground(VirtualView);
 
-				UpdateValue(nameof(IImageButton.CornerRadius));
+				if (e.Right - e.Left != e.OldRight - e.OldLeft || e.Bottom - e.Top != e.OldBottom - e.OldTop)
+				{
+					UpdateValue(nameof(IImageButton.CornerRadius));
+				}
 			}
 		}
 
@@ -117,10 +113,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnClick(object? sender, EventArgs e)
 		{
-			if (_menu is { } menu)
-				menu.Show();
-			else
-				VirtualView?.Clicked();
+			VirtualView?.Clicked();
 		}
 
 		void OnPlatformViewAttachedToWindow(object? sender, View.ViewAttachedToWindowEventArgs e)

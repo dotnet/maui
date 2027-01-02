@@ -221,6 +221,10 @@ namespace Microsoft.Maui.Graphics
 			float x3,
 			float y3)
 		{
+			if (Math.Max(x0, x1) < Math.Min(x2, x3) || Math.Max(x2, x3) < Math.Min(x0, x1) ||
+				Math.Max(y0, y1) < Math.Min(y2, y3) || Math.Max(y2, y3) < Math.Min(y0, y1))
+				return false;
+
 			var s1 = SameSide(x0, y0, x1, y1, x2, y2, x3, y3);
 			var s2 = SameSide(x2, y2, x3, y3, x0, y0, x1, y1);
 
