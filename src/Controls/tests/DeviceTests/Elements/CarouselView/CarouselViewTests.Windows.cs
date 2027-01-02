@@ -752,6 +752,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(10)]
+		[InlineData(20)]
+		public async Task EnablingLoopThenChangingPeekAreaInsetsKeepsSelectedValueAfterPrepend(int firstItem)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<int> { firstItem, 20, 30, 40 };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				carouselView.Position = 1;
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 1);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Equal(20, Assert.IsType<int>(carouselView.CurrentItem));
+
+				carouselView.Loop = true;
+				carouselView.PeekAreaInsets = new Thickness(16, 0);
+				items.Insert(0, 5);
+
+				Assert.Equal(2, carouselView.Position);
+				Assert.Equal(20, Assert.IsType<int>(carouselView.CurrentItem));
+				await AssertEventually(
+					() => GetCenteredPhysicalPosition(handler, scrollViewer, 2) >= items.Count,
+					timeout: 3000,
+					message: "The retained item was not centered in a repeated cycle.");
+				Assert.Equal(2, carouselView.Position);
+				Assert.Equal(20, Assert.IsType<int>(carouselView.CurrentItem));
+			});
+		}
+
 		[Fact]
 		public async Task EnablingLoopDuringRemovalThenPrependingKeepsSelectedValue()
 		{

@@ -158,12 +158,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void UpdateItemsSource()
 		{
-			var itemTemplate = ItemsView?.ItemTemplate;
-
-			if (itemTemplate == null)
+			var carousel = ItemsView;
+			if (carousel?.ItemTemplate is null)
 				return;
 
+			object currentItem = null;
+			var selectedIndex = -1;
+			var itemsSource = carousel.ItemsSource;
+			if (_needsLoopCentering
+				&& CollectionViewSource?.Source is ObservableItemTemplateCollection previous
+				&& ReferenceEquals(previous.ItemsSource, itemsSource)
+				&& carousel.CurrentItem is { } selectedItem && selectedItem.GetType().IsValueType)
+			{
+				currentItem = selectedItem;
+				selectedIndex = GetItemPositionInCarousel(selectedItem);
+			}
+
 			base.UpdateItemsSource();
+
+			// Keep matching the same logical item if a collection edit arrives before the queued scroll.
+			if (selectedIndex >= 0 && _needsLoopCentering
+				&& ReferenceEquals(ItemsView, carousel) && ReferenceEquals(carousel.CurrentItem, currentItem)
+				&& CollectionViewSource?.Source is ObservableItemTemplateCollection rebuilt
+				&& ReferenceEquals(rebuilt.ItemsSource, itemsSource)
+				&& selectedIndex < rebuilt.Count && rebuilt[selectedIndex].Item is { } rebuiltItem
+				&& !ReferenceEquals(currentItem, rebuiltItem) && Equals(currentItem, rebuiltItem))
+			{
+				_loopRebuiltSelection = (currentItem, rebuiltItem);
+			}
+
 			QueueLoopCentering();
 		}
 
