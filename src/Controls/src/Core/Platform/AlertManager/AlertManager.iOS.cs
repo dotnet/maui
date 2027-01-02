@@ -10,7 +10,6 @@ using Microsoft.Maui.Controls.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Diagnostics;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -27,6 +26,8 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			const float AlertPadding = 10.0f;
 
+			int _busyCount;
+
 			internal AlertRequestHelper(Window virtualView, UIWindow platformView)
 			{
 				VirtualView = virtualView;
@@ -36,6 +37,15 @@ namespace Microsoft.Maui.Controls.Platform
 			public Window VirtualView { get; }
 
 			public UIWindow PlatformView { get; }
+
+			// TODO: Remove this obsolete method in a future release.
+			public partial void OnPageBusy(Page sender, bool enabled)
+			{
+				_busyCount = Math.Max(0, enabled ? _busyCount + 1 : _busyCount - 1);
+#pragma warning disable CA1416, CA1422 // TODO:  'UIApplication.NetworkActivityIndicatorVisible' is unsupported on: 'ios' 13.0 and later
+				UIApplication.SharedApplication.NetworkActivityIndicatorVisible = _busyCount > 0;
+#pragma warning restore CA1416, CA1422
+			}
 
 			public partial void OnAlertRequested(Page sender, AlertArguments arguments)
 			{
@@ -112,16 +122,11 @@ namespace Microsoft.Maui.Controls.Platform
 				var alert = UIAlertController.Create(arguments.Title, arguments.Message, UIAlertControllerStyle.Alert);
 				var logicalActions = new Dictionary<UIAlertAction, LogicalDialogAction>();
 				var completed = 0;
-				Action cleanupInitialSelection = null;
-#if MACCATALYST
-				Action onPresented = null;
-#endif
 				bool Complete(Action setResult)
 				{
 					if (Interlocked.CompareExchange(ref completed, 1, 0) != 0)
 						return false;
 
-					cleanupInitialSelection?.Invoke();
 					setResult();
 					return true;
 				}
@@ -130,59 +135,6 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					uiTextField.Placeholder = arguments.Placeholder;
 					uiTextField.Text = arguments.InitialValue;
-#if MACCATALYST
-					if (arguments.InitialSelection is PromptTextSelection selection)
-					{
-						var applyingSelection = false;
-						void ApplyInitialSelection()
-						{
-							if (applyingSelection)
-								return;
-
-							var (start, length) = selection.GetRange(uiTextField.Text?.Length ?? 0);
-							var range = uiTextField.SelectedTextRange;
-							var beginning = uiTextField.BeginningOfDocument;
-
-							if (range is null ||
-								uiTextField.GetOffsetFromPosition(beginning, range.Start) != start ||
-								uiTextField.GetOffsetFromPosition(beginning, range.End) != start + length)
-							{
-								applyingSelection = true;
-								try
-								{
-									uiTextField.SetTextRange(start, length);
-								}
-								finally
-								{
-									applyingSelection = false;
-								}
-							}
-						}
-
-						EventHandler selectionChanged = (_, _) => ApplyInitialSelection();
-						uiTextField.DidChangeSelection += selectionChanged;
-						cleanupInitialSelection = () => uiTextField.DidChangeSelection -= selectionChanged;
-						onPresented = () =>
-						{
-							cleanupInitialSelection();
-							if (!arguments.Result.Task.IsCompleted)
-								ApplyInitialSelection();
-						};
-					}
-#else
-					if (arguments.InitialSelection is PromptTextSelection selection)
-					{
-						void SelectInitialValue(object sender, EventArgs e)
-						{
-							uiTextField.EditingDidBegin -= SelectInitialValue;
-							var (start, length) = selection.GetRange(uiTextField.Text?.Length ?? 0);
-							uiTextField.SetTextRange(start, length);
-						}
-
-						uiTextField.EditingDidBegin += SelectInitialValue;
-						cleanupInitialSelection = () => uiTextField.EditingDidBegin -= SelectInitialValue;
-					}
-#endif
 					if (arguments.MaxLength > -1 && (OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalystVersionAtLeast(26)))
 					{
 						uiTextField.ShouldChangeCharactersInRanges = (textField, ranges, replacementString) =>
@@ -228,9 +180,6 @@ namespace Microsoft.Maui.Controls.Platform
 					PlatformView,
 					alert,
 					logicalActions: logicalActions,
-#if MACCATALYST
-					onPresented: onPresented,
-#endif
 					completion: arguments.Result.Task);
 			}
 
@@ -332,8 +281,7 @@ namespace Microsoft.Maui.Controls.Platform
 				UIAlertController alert,
 				ActionSheetArguments arguments = null,
 				IReadOnlyDictionary<UIAlertAction, LogicalDialogAction> logicalActions = null,
-				Task completion = null,
-				Action onPresented = null)
+				Task completion = null)
 			{
 				UIWindow presentingWindow = platformView;
 				var registration = new AlertRegistration();
@@ -384,15 +332,7 @@ namespace Microsoft.Maui.Controls.Platform
 						alert.PopoverPresentationController is not null &&
 						platformView.RootViewController?.View is not null)
 					{
-						UIDevice.CurrentDevice.BeginGeneratingDeviceOrientationNotifications();
-						var observer = NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.OrientationDidChangeNotification,
-							n => alert.PopoverPresentationController.SourceRect = new CGRect(0, 0, presenter.View.Bounds.Height, presenter.View.Bounds.Width));
-
-						arguments.Result.Task.ContinueWith(t =>
-						{
-							NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
-							UIDevice.CurrentDevice.EndGeneratingDeviceOrientationNotifications();
-						}, TaskScheduler.FromCurrentSynchronizationContext());
+						registration.ObserveOrientationChanges(alert, presenter);
 
 						alert.PopoverPresentationController.SourceView = presenter.View;
 						alert.PopoverPresentationController.SourceRect = presenter.View.Bounds;
@@ -408,10 +348,7 @@ namespace Microsoft.Maui.Controls.Platform
 								if (task.IsFaulted || task.IsCanceled)
 									registration.Dispose();
 								else
-								{
-									registration.Attach(sender, alert, logicalActions);
-									onPresented?.Invoke();
-								}
+									registration.Attach(sender, virtualView, alert, logicalActions);
 							});
 						},
 						TaskScheduler.Default);

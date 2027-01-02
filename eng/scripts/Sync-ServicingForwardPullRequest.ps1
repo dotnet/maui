@@ -303,23 +303,16 @@ if (!$PlanOnly) {
             throw 'The forward-flow source or target moved after checkpointing; retry with a fresh snapshot.'
         }
     }
-    $headArguments = if ($null -eq $headSha) {
-        @("repos/$repository/git/refs", '--method', 'POST', '-f', "ref=refs/heads/$head", '-f', "sha=$sourceSha")
-    } elseif ($headSha -cne $sourceSha) {
-        @("repos/$repository/git/refs/heads/$([Uri]::EscapeDataString($head))", '--method', 'PATCH',
-            '-f', "sha=$sourceSha", '-F', 'force=false')
-    } else { $null }
-    if ($headArguments) {
-        try {
-            $null = Invoke-ForwardApi -Arguments $headArguments
-        } catch {
-            # GitHub can refuse the Actions token's ref writes (HTTP 403); sourceSha is already on the fixes branch.
-            if ((Get-ForwardRef -Branch $head) -cne $sourceSha) {
-                $command = "gh api $($headArguments -join ' ')"
-                Write-Host "::error title=Manual release branch update required::$command"
-                throw "Could not move forward-PR head '$head' to $sourceSha ($_). A maintainer can run this, then rerun the workflow: $command"
-            }
-        }
+    if ($null -eq $headSha) {
+        $null = Invoke-ForwardApi -Arguments @(
+            "repos/$repository/git/refs", '--method', 'POST', '-f', "ref=refs/heads/$head", '-f', "sha=$sourceSha"
+        )
+    }
+    elseif ($headSha -cne $sourceSha) {
+        $null = Invoke-ForwardApi -Arguments @(
+            "repos/$repository/git/refs/heads/$([Uri]::EscapeDataString($head))", '--method', 'PATCH',
+            '-f', "sha=$sourceSha", '-F', 'force=false'
+        )
     }
     if ((Get-ForwardRef -Branch $head) -cne $sourceSha) {
         throw "Forward-PR head does not match the pinned fixes commit."

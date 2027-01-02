@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Threading;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
@@ -101,25 +101,11 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		/// <summary>Updates the native view's background from a MAUI view.</summary>
-		/// <remarks>
-		/// A standalone call for an ImageButton leaves the gradient radius under native control.
-		/// Use the registered background mapping to enable automatic gradient radius clamping.
-		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, IView view)
 		{
-			// A custom IInputBorder draws the background itself, clipped to the border.
-			if (view is IInputBorder && platformView.UpdateInputBorder(view))
-				return;
-
 			platformView.UpdateBackground(view.Background, view as IButtonStroke);
 		}
 
-		/// <summary>Updates the native view's background from a paint and optional stroke.</summary>
-		/// <remarks>
-		/// A standalone call for an ImageButton leaves the gradient radius under native control.
-		/// Use the registered background mapping to enable automatic gradient radius clamping.
-		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, Paint? paint, IButtonStroke? stroke = null)
 		{
 			// Remove previous background gradient layer if any
@@ -155,16 +141,7 @@ namespace Microsoft.Maui.Platform
 
 					backgroundLayer.UpdateLayerBorder(stroke);
 
-					// The previous background layer was removed above.
-					platformView.AddBackgroundLayer(backgroundLayer, 0);
-					// Only track layers created by MAUI, not application replacements inserted by name.
-					if (platformView is MauiImageButton imageButton)
-					{
-						PropertyMapper.EnlistBackgroundMapping(imageButton);
-						// Differing corner radii are clipped by the button's mask, so the gradient radius is not managed.
-						var requestedRadius = stroke is not null && stroke.CornerRadius.IsUniformOrPlatformDefault() ? stroke.CornerRadius.TopLeft : -1;
-						imageButton.TrackMappedBackgroundLayer(backgroundLayer, requestedRadius);
-					}
+					platformView.InsertBackgroundLayer(backgroundLayer, 0);
 				}
 			}
 		}
@@ -190,20 +167,13 @@ namespace Microsoft.Maui.Platform
 			{
 				platformView.SemanticContentAttribute = updateValue;
 
-				if (platformView is MauiCheckBox && view.Handler is CheckBoxHandler checkBoxHandler)
+				if (view is ITextAlignment)
 				{
-					checkBoxHandler.UpdateContentFlowDirection();
-				}
-
-				// Refresh logical alignment without replaying an unset Button's mapper.
-				if (view is ITextAlignment &&
-					(view is not IButtonTextAlignment { HasHorizontalTextAlignment: false } ||
-						view.Handler is ButtonHandler { OwnsHorizontalTextAlignment: true }))
-				{
+					// A change in flow direction may mean a change in text alignment
 					view.Handler?.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
 				}
 
-				PropagateFlowDirection(view);
+				PropagateFlowDirection(updateValue, view);
 			}
 		}
 
@@ -237,8 +207,33 @@ namespace Microsoft.Maui.Platform
 			return UISemanticContentAttribute.Unspecified;
 		}
 
-		static void PropagateFlowDirection(IView view)
+		internal static UISemanticContentAttribute GetExplicitSemanticContentAttribute(IElement? element)
 		{
+			while (element is IView view)
+			{
+				switch (view.FlowDirection)
+				{
+					case FlowDirection.LeftToRight:
+						return UISemanticContentAttribute.ForceLeftToRight;
+					case FlowDirection.RightToLeft:
+						return UISemanticContentAttribute.ForceRightToLeft;
+				}
+
+				element = view.Parent;
+			}
+
+			return UISemanticContentAttribute.Unspecified;
+		}
+
+		static void PropagateFlowDirection(UISemanticContentAttribute semanticContentAttribute, IView view)
+		{
+			if (semanticContentAttribute != UISemanticContentAttribute.ForceLeftToRight
+				&& semanticContentAttribute != UISemanticContentAttribute.ForceRightToLeft)
+			{
+				// If the current view isn't using an explicit LTR/RTL value, there's nothing to propagate
+				return;
+			}
+
 			// If this view has any child/content views, we'll need to call UpdateFlowDirection on them
 			// because they _may_ need to update their FlowDirection to match this view
 
@@ -460,39 +455,18 @@ namespace Microsoft.Maui.Platform
 			platformView.Frame = new CoreGraphics.CGRect(currentFrame.X, currentFrame.Y, view.Width, view.Height);
 		}
 
-		public static Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
-			platformView.UpdateBackgroundImageSourceAsync(imageSource, provider, null);
-
-		internal static async Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource,
-			IImageSourceServiceProvider? provider, Action<CoreAnimation.CALayer>? apply, Func<bool>? isCurrent = null,
-			CancellationToken cancellationToken = default)
+		public static async Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
 		{
 			if (provider == null)
 				return;
 
-			if (apply is null)
-				platformView.RemoveBackgroundLayer();
+			platformView.RemoveBackgroundLayer();
 			if (imageSource != null)
 			{
 				var service = provider.GetRequiredImageSourceService(imageSource);
 
 				var scale = platformView.GetDisplayDensity();
-				IImageSourceServiceResult<UIImage>? result;
-				try
-				{
-					result = await service.GetImageAsync(imageSource, scale, cancellationToken);
-				}
-				catch (OperationCanceledException) when (apply is not null)
-				{
-					return;
-				}
-				if (cancellationToken.IsCancellationRequested || platformView.Handle == IntPtr.Zero ||
-					(isCurrent is not null && !isCurrent()))
-				{
-					result?.Dispose();
-					return;
-				}
-
+				var result = await service.GetImageAsync(imageSource, scale);
 				var backgroundImage = result?.Value;
 
 				if (backgroundImage == null)
@@ -518,17 +492,8 @@ namespace Microsoft.Maui.Platform
 					ContentsGravity = CoreAnimation.CALayer.GravityResize
 				};
 
-				if (apply is null)
-				{
-					platformView.BackgroundColor = UIColor.Clear;
-					// Image backgrounds use the view's clip, not their own. Keep the image layer's
-					// native radius for apps that enable clipping on that layer themselves.
-					platformView.InsertBackgroundLayer(imageLayer, 0);
-				}
-				else
-				{
-					apply(imageLayer);
-				}
+				platformView.BackgroundColor = UIColor.Clear;
+				platformView.InsertBackgroundLayer(imageLayer, 0);
 
 				// Dispose the CGImage if we created it via CreateCGImage.
 				if (shouldDisposeCGImage)
@@ -958,23 +923,14 @@ namespace Microsoft.Maui.Platform
 			if (stroke == null)
 				return;
 
-			var cornerRadius = stroke.CornerRadius;
-			if (!cornerRadius.IsUniformOrPlatformDefault())
-			{
-				// The button's corner mask clips this layer and draws the stroke, so it stays square and borderless.
-				layer.BorderWidth = 0;
-				layer.CornerRadius = 0;
-				return;
-			}
-
 			if (stroke.StrokeColor != null)
 				layer.BorderColor = stroke.StrokeColor.ToCGColor();
 
 			if (stroke.StrokeThickness >= 0)
 				layer.BorderWidth = (float)stroke.StrokeThickness;
 
-			if (cornerRadius.TopLeft >= 0)
-				layer.CornerRadius = (nfloat)cornerRadius.TopLeft;
+			if (stroke.CornerRadius >= 0)
+				layer.CornerRadius = stroke.CornerRadius;
 		}
 
 		internal static T? FindResponder<T>(this UIView view) where T : UIResponder
@@ -1170,9 +1126,7 @@ namespace Microsoft.Maui.Platform
 		private const nint NativeViewControlledByCrossPlatformLayout = 0x63D2A1;
 
 		internal static bool IsFinalMeasureHandledBySuperView(this UIView? view)
-			=> view?.Superview is ICrossPlatformLayoutBacking { CrossPlatformLayout: not null }
-				or { Tag: NativeViewControlledByCrossPlatformLayout }
-				or WrapperView { Superview.Tag: NativeViewControlledByCrossPlatformLayout };
+			=> view?.Superview is ICrossPlatformLayoutBacking { CrossPlatformLayout: not null } or { Tag: NativeViewControlledByCrossPlatformLayout };
 
 		internal static void MarkAsCrossPlatformLayoutBacking(this UIView view)
 		{

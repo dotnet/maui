@@ -14,11 +14,10 @@ namespace Microsoft.Maui.Controls.SourceGen;
 static class InitializeComponentCodeWriter
 {
 	static readonly string NewLine = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "\r\n" : "\n";
-	const string TypeDependencyPlaceholder = "/*__MAUI_XAML_TYPE_DEPENDENCIES__*/";
 
 	public static string GeneratedCodeAttribute => $"[global::System.CodeDom.Compiler.GeneratedCodeAttribute(\"{typeof(InitializeComponentCodeWriter).Assembly.FullName}\", \"{typeof(InitializeComponentCodeWriter).Assembly.GetName().Version}\")]";
 
-	public static string GenerateInitializeComponent(XamlProjectItemForIC xamlItem, Compilation compilation, SourceProductionContext sourceProductionContext, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, Action<Diagnostic>? diagnosticObserver = null, GenericResourceInfo? genericResources = null)
+	public static string GenerateInitializeComponent(XamlProjectItemForIC xamlItem, Compilation compilation, SourceProductionContext sourceProductionContext, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, Action<Diagnostic>? diagnosticObserver = null)
 	{
 		Action<Diagnostic> reportDiagnostic = diagnosticObserver is null
 			? sourceProductionContext.ReportDiagnostic
@@ -27,7 +26,6 @@ static class InitializeComponentCodeWriter
 				diagnosticObserver(diagnostic);
 				sourceProductionContext.ReportDiagnostic(diagnostic);
 			};
-		SourceGenContext? sgcontext = null;
 
 		using (var codeWriter = new IndentedTextWriter(new StringWriter(CultureInfo.InvariantCulture), "\t") { NewLine = NewLine })
 		{
@@ -98,17 +96,9 @@ static class InitializeComponentCodeWriter
 			using (newblock())
 			{
 				var methodName = genSwitch ? "InitializeComponentSourceGen" : "InitializeComponent";
-				if (xamlItem.ProjectItem.EnableDiagnostics)
-				{
-					codeWriter.WriteLine($"static global::System.Uri? {NodeSGExtensions.SourceInfoUriFieldName};");
-					codeWriter.InnerWriter.WriteLine();
-				}
-				codeWriter.InnerWriter.Write(TypeDependencyPlaceholder + NewLine);
 				codeWriter.WriteLine($"private partial void {methodName}()");
 				root!.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var baseType);
-				sgcontext = new SourceGenContext(codeWriter, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType!, baseType, xamlItem.ProjectItem, reportDiagnostic);
-				if (genericResources is { HasGeneric: true })
-					sgcontext.GenericResources = new GenericResourceLookup(genericResources);
+				var sgcontext = new SourceGenContext(codeWriter, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType!, baseType, xamlItem.ProjectItem, reportDiagnostic);
 
 				// Compute stable node IDs before Visit() mutates the tree (markup expansion etc.)
 				// Use cached effective IDs (from state) if available, to stay consistent with UC patches.
@@ -129,7 +119,7 @@ static class InitializeComponentCodeWriter
 
 				using (newblock())
 				{
-					if (xamlItem.ProjectItem.EnableDiagnostics && xamlItem.ProjectItem.EnableHotReload && !xamlItem.ProjectItem.EnableIncrementalHotReload)
+					if (xamlItem.ProjectItem.EnableLegacyHotReload)
 					{
 						codeWriter.WriteLine(
 $$"""
@@ -235,11 +225,7 @@ $$"""
 			}
 		exit:
 			codeWriter.Flush();
-			var generatedCode = codeWriter.InnerWriter.ToString();
-			var dependencies = string.Join(NewLine, sgcontext?.TypeDependencies.Select(dependency =>
-				$"\t[global::System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)({dependency.MemberTypes}), typeof({dependency.Type.ToFQDisplayString()}))]") ?? Enumerable.Empty<string>());
-			generatedCode = generatedCode.Replace(TypeDependencyPlaceholder + NewLine, dependencies.Length == 0 ? string.Empty : dependencies + NewLine);
-			return GeneratorHelpers.LiftFallbackUsings(generatedCode, NewLine);
+			return GeneratorHelpers.LiftFallbackUsings(codeWriter.InnerWriter.ToString(), NewLine);
 		}
 	}
 
@@ -298,14 +284,13 @@ $$"""
 		if (xamlResourceIdAttribute is null)
 			return null;
 
-		// MSBuild item paths can use either separator, regardless of the host.
-		resourcePath = resourcePath.Replace('\\', '/');
+		// XamlResourceId paths use forward slashes, while ProjectItem.RelativePath uses the host separator.
 		var attribute = compilation.Assembly.GetAttributes()
 			.FirstOrDefault(attribute =>
 				SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, xamlResourceIdAttribute)
 				&& attribute.ConstructorArguments.Length > 2
 				&& attribute.ConstructorArguments[1].Value is string path
-				&& path.Replace('\\', '/') == resourcePath);
+				&& path.Replace('/', Path.DirectorySeparatorChar) == resourcePath);
 		return attribute?.ConstructorArguments[2].Value as INamedTypeSymbol;
 	}
 
@@ -418,8 +403,8 @@ $$"""
 				parseError = true;
 				return null;
 			}
+			oldIds = NodeIdHelper.AssignIds(oldRoot);
 		}
-		oldRoot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
 		oldIds ??= NodeIdHelper.AssignIds(oldRoot);
 
 		// Always parse new XAML against current compilation
@@ -478,9 +463,8 @@ $$"""
 		}
 
 		var templateNodeIds = NodeIdHelper.GetTemplateNodeIds(newRoot, effectiveNewIds!);
-		var potentiallyLazyResourceIds = UpdateComponentCodeWriter.GetPotentiallyLazyResourceIds(newRoot, effectiveNewIds!, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 		var previousResources = oldRoot.Properties.FirstOrDefault(property => property.Key.LocalName == "Resources").Value;
-		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources, potentiallyLazyResourceIds);
+		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources);
 	}
 
 	/// <summary>
@@ -529,10 +513,9 @@ $$"""
 		}
 	}
 
-	internal static void PrepareTree(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
+	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
 	{
 		rootnode.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null); //set parents for {StaticResource}
-		XDataTypeResolver.Precompute(rootnode, visitorContext);
 		rootnode.Accept(new ExpandMarkupsVisitor(visitorContext), null);
 		rootnode.Accept(new PruneIgnoredNodesVisitor(useDesignProperties), null);
 		if (useDesignProperties)
@@ -540,16 +523,7 @@ $$"""
 		rootnode.Accept(new SimplifyTypeExtensionVisitor(), null);
 		if (!string.IsNullOrEmpty(visitorContext.ProjectItem.TargetFramework))
 			rootnode.Accept(new SimplifyOnPlatformVisitor(visitorContext.ProjectItem.TargetFramework), null);
-	}
-
-	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
-	{
-		PrepareTree(rootnode, visitorContext, useDesignProperties);
 		rootnode.Accept(new InferOnIdiomTypeArgumentsVisitor(visitorContext), null);
-		// Eagerly created styles still apply to mismatched elements, so the warning only holds for trimmable styles.
-		if (visitorContext.ProjectItem.TrimmableStyles)
-			rootnode.Accept(new ValidateStyleTargetTypesVisitor(visitorContext), null);
-		rootnode.Accept(new MarkDeferredStyleContentVisitor(visitorContext), null);
 		rootnode.Accept(new CreateValuesVisitor(visitorContext), null);
 		rootnode.Accept(new SetNamescopesAndRegisterNamesVisitor(visitorContext), null); //set namescopes for {x:Reference} and FindByName
 		rootnode.Accept(new SetFieldsForXNamesVisitor(visitorContext), null);

@@ -10,7 +10,6 @@ namespace Microsoft.Maui.Platform
 		public MauiShapeView(Context? context) : base(context)
 		{
 			ClipToOutline = true;
-			MirrorContentForRtl = true;
 		}
 
 		internal override float GetDisplayDensity() => Context!.GetDisplayDensity();

@@ -4264,7 +4264,7 @@ function Classify-RegressionCandidate {
     $isShippedMode = $ctxMode -eq 'shipped'
     $routingRoles = Get-MetadataValue -Container $Ctx -Name 'branchRoles'
     $reviewLandingGuidance = if ($routingRoles -and $routingRoles.configured) {
-        "After approval, a maintainer manually retargets the fix PR from $($Ctx.mainBranch) to $(if ($routingRoles.candidateBranch) { $routingRoles.candidateBranch } else { $routingRoles.inflightBranch }) and merges it directly there. Validate required CI against the final base; do not merge the individual fix directly into $($Ctx.mainBranch)."
+        "After approval, a maintainer manually retargets the fix PR from $($Ctx.mainBranch) to $($routingRoles.inflightBranch) and merges it directly there. Validate required CI against the final base; do not merge the individual fix directly into $($Ctx.mainBranch)."
     } else { $null }
     $backportCommand = "/backport to $($Ctx.srBranch)"
     # Candidate mode surveys current main, but an already-selected Candidate cut
@@ -6398,7 +6398,7 @@ function Format-MarkdownReport {
                             '🔵 OPEN — maintainer review and inflight landing'
                         } else { "🔵 OPEN — awaiting $mainBranchName merge" }
                         actionCell = if ($configuredLanding) {
-                            "After approval, a maintainer manually retargets this PR to $(if ($landingRoles.candidateBranch) { $landingRoles.candidateBranch } else { $landingRoles.inflightBranch }) and merges there after final-base CI; do not merge the individual fix into $mainBranchName."
+                            "After approval, a maintainer manually retargets this PR to $($landingRoles.inflightBranch) and merges there after final-base CI; do not merge the individual fix into $mainBranchName."
                         } elseif ($mode -eq 'candidate') {
                             "Watch for merge to $mainBranchName before the SR cut; rerun readiness after the release/...-srN branch is cut to get the exact backport command"
                         } elseif ($postShipOpenFix) {

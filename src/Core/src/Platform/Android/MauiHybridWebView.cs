@@ -109,8 +109,7 @@ namespace Microsoft.Maui.Platform
 		public void SendRawMessage(string rawMessage)
 		{
 #pragma warning disable CA1416 // Validate platform compatibility
-			using var message = new WebMessage(rawMessage);
-			PostWebMessage(message, AndroidAppOriginUri);
+			PostWebMessage(new WebMessage(rawMessage), AndroidAppOriginUri);
 #pragma warning restore CA1416 // Validate platform compatibility
 		}
 
