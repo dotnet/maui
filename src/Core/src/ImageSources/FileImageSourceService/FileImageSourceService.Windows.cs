@@ -4,7 +4,9 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Windows.ApplicationModel.Resources;
 using Windows.Storage;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
@@ -46,6 +48,25 @@ namespace Microsoft.Maui
 			// Extract just the filename since Windows app package has flattened resources
 			var resourceName = Path.GetFileName(filename);
 			return new Uri("ms-appx:///" + resourceName);
+		}
+
+		internal static Uri GetAppPackageUriForOverflow(string filename, Uri originalUri)
+		{
+			if (Path.GetFileName(filename.AsSpan()).Length == filename.Length)
+				return originalUri;
+
+			// Raw MauiAssets can retain their directories, unlike resizetized MauiImages.
+			var appPath = AppInfoUtils.PlatformGetFullAppPackageFilePath;
+			var assetPath = originalUri.GetComponents(UriComponents.Path, UriFormat.SafeUnescaped);
+			if (File.Exists(Path.Combine(appPath, assetPath)))
+				return originalUri;
+
+			var priPath = Path.Combine(appPath, "resources.pri");
+			if (File.Exists(priPath) &&
+				new ResourceManager(priPath).MainResourceMap.TryGetValue("Files/" + assetPath) is not null)
+				return originalUri;
+
+			return GetAppPackageUri(filename);
 		}
 
 		static async Task<BitmapImage?> GetLocal(string filename)

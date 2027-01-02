@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui;
@@ -22,6 +23,12 @@ using Xunit.Sdk;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[CollectionDefinition(nameof(ToolbarTests), DisableParallelization = true)]
+	public class ToolbarTestsCollection
+	{
+	}
+
+	[Collection(nameof(ToolbarTests))]
 	[Category(TestCategory.Toolbar)]
 	public partial class ToolbarTests : ControlsHandlerTestBase
 	{
@@ -426,23 +433,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(icon.ShowAsMonochrome);
 					var blue = Graphics.Colors.Blue.ToWindowsColor();
 					Assert.Equal(blue, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(icon.Foreground).Color);
-					var bitmap = new RenderTargetBitmap();
-					await AssertHelpers.AssertEventually(async () =>
-					{
-						if (icon.ActualWidth == 0 || icon.ActualHeight == 0 || icon.XamlRoot is null)
-							return false;
-
-						await bitmap.RenderAsync(icon);
-						var pixels = (await bitmap.GetPixelsAsync()).ToArray();
-						for (int i = 0; i < pixels.Length; i += 4)
-						{
-							if (pixels[i] == blue.B && pixels[i + 1] == blue.G &&
-								pixels[i + 2] == blue.R && pixels[i + 3] == blue.A)
-								return true;
-						}
-
-						return false;
-					}, timeout: 5000, message: "The package image did not render in the toolbar icon color.");
+					await AssertToolbarIconRendersColorAsync(icon, blue);
 
 					// Changing IconColor can rebuild the toolbar commands.
 					NavigationPage.SetIconColor(page, Graphics.Colors.Red);
@@ -461,6 +452,131 @@ namespace Microsoft.Maui.DeviceTests
 			finally
 			{
 				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		static Task AssertToolbarIconRendersColorAsync(BitmapIcon icon, global::Windows.UI.Color color)
+		{
+			var bitmap = new RenderTargetBitmap();
+			return AssertHelpers.AssertEventually(async () =>
+			{
+				if (icon.ActualWidth == 0 || icon.ActualHeight == 0 || icon.XamlRoot is null)
+					return false;
+
+				await bitmap.RenderAsync(icon);
+				var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+				for (int i = 0; i < pixels.Length; i += 4)
+				{
+					if (pixels[i] == color.B && pixels[i + 1] == color.G &&
+						pixels[i + 2] == color.R && pixels[i + 3] == color.A)
+						return true;
+				}
+
+				return false;
+			}, timeout: 5000, message: "The package image did not render in the toolbar icon color.");
+		}
+
+		[Theory(DisplayName = "Tinting a Windows overflow file icon preserves its package asset")]
+		[InlineData("ToolbarAssets/toolbar_icon.png", "ToolbarAssets/toolbar_icon.png")]
+		[InlineData("challenges/red.png", "red.png")]
+		public async Task OverflowFileIconKeepsPackageAssetWhenTintChanges(string filename, string packagePath)
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+
+			try
+			{
+				SetupBuilder();
+				var page = new ContentPage();
+				Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific.Page.SetToolbarDynamicOverflowEnabled(page, true);
+				page.ToolbarItems.Add(new ToolbarItem { Text = "Secondary", Order = ToolbarItemOrder.Secondary, IconImageSource = filename });
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+				{
+					var toolbar = (Toolbar)((IToolbarElement)navPage.Window).Toolbar;
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					Assert.True(commandBar.IsDynamicOverflowEnabled);
+					var expected = new Uri("ms-appx:///" + packagePath);
+
+					var icon = Assert.IsType<BitmapIcon>(Assert.IsType<AppBarButton>(commandBar.SecondaryCommands[0]).Icon);
+					Assert.Equal(expected, icon.UriSource);
+					var blue = Graphics.Colors.Blue.ToWindowsColor();
+					Assert.Equal(blue, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(icon.Foreground).Color);
+					commandBar.IsOpen = true;
+					try
+					{
+						await AssertToolbarIconRendersColorAsync(icon, blue);
+					}
+					finally
+					{
+						commandBar.IsOpen = false;
+					}
+
+					NavigationPage.SetIconColor(page, null);
+					icon = Assert.IsType<BitmapIcon>(Assert.IsType<AppBarButton>(commandBar.SecondaryCommands[0]).Icon);
+					Assert.Equal(expected, icon.UriSource);
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, icon.ReadLocalValue(IconElement.ForegroundProperty));
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Fact(DisplayName = "A primary toolbar file icon still uses the registered image service when tint is enabled")]
+		public async Task PrimaryFileIconKeepsRegisteredImageServiceWithTint()
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+
+			try
+			{
+				EnsureHandlerCreated(builder =>
+				{
+					builder.ConfigureImageSources(services =>
+						services.AddService<IFileImageSource>(static _ => new ToolbarFileImageSourceService()));
+					builder.ConfigureMauiHandlers(handlers =>
+					{
+						handlers.AddHandler<Toolbar, ToolbarHandler>();
+						RegisterNavigationPageHandler(handlers);
+					});
+				});
+				var page = new ContentPage();
+				page.ToolbarItems.Add(new ToolbarItem { IconImageSource = "custom-toolbar-image.png" });
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+				{
+					var toolbar = (Toolbar)((IToolbarElement)navPage.Window).Toolbar;
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+					var image = Assert.IsType<UI.Xaml.Controls.Image>(button.Content);
+					await AssertHelpers.AssertEventually(() => image.Source is BitmapImage { PixelWidth: 1 }, timeout: 5000,
+						message: "The primary toolbar icon did not decode the image from the registered service.");
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		sealed class ToolbarFileImageSourceService : FileImageSourceService
+		{
+			public override async Task<IImageSourceServiceResult<UI.Xaml.Media.ImageSource>> GetImageSourceAsync(
+				IImageSource imageSource, float scale = 1, CancellationToken cancellationToken = default)
+			{
+				using var stream = new MemoryStream(Convert.FromBase64String(TestPng));
+				using var randomAccessStream = stream.AsRandomAccessStream();
+				var image = new BitmapImage();
+				await image.SetSourceAsync(randomAccessStream);
+				return new ImageSourceServiceResult(image);
 			}
 		}
 
